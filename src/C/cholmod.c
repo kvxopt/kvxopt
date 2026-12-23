@@ -492,7 +492,7 @@ static PyObject* solve(PyObject *self, PyObject *args, PyObject *kwrds)
     if (ldB == 0) ldB = MAX(1,MAT_NROWS(B));
     if (ldB < MAX(1,n)) err_ld("ldB");
     if (oB < 0) err_nn_int("offsetB");
-    if (oB + (nrhs-1)*ldB + n > MAT_LGT(B)) err_buf_len("B");
+    if (oB + (int_t) (nrhs-1)*ldB + n > MAT_LGT(B)) err_buf_len("B");
 
     cholmod_dense *x;
     cholmod_dense *b = CHOL(allocate_dense)(n, 1, n,
@@ -676,7 +676,7 @@ static PyObject* linsolve(PyObject *self, PyObject *args,
     if (ldB == 0) ldB = MAX(1,MAT_NROWS(B));
     if (ldB < MAX(1,n)) err_ld("ldB");
     if (oB < 0) err_nn_int("offsetB");
-    if (oB + (nrhs-1)*ldB + n > MAT_LGT(B)) err_buf_len("B");
+    if (oB + (int_t) (nrhs-1)*ldB + n > MAT_LGT(B)) err_buf_len("B");
 
     if (P) {
         if (!Matrix_Check(P) || MAT_ID(P) != INT) err_int_mtrx("p");

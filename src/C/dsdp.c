@@ -456,7 +456,7 @@ static PyObject* solvesdp(PyObject *self, PyObject *args,
 
     DSDPComputeX(sdp);
     LPConeGetXArray(lpcone, &zlvals, &k);
-    memcpy(MAT_BUFD(zl), zlvals, ml*sizeof(double));
+    if (ml) memcpy(MAT_BUFD(zl), zlvals, ml*sizeof(double));
     PyTuple_SET_ITEM(t, 3, (PyObject *) zl);
 
     for (k=0; k<l; k++){
