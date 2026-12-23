@@ -52,6 +52,7 @@ extern matrix * Matrix_NewFromNumber(int , int , int , void *, int ) ;
 extern matrix * create_indexlist(int_t, PyObject *) ;
 extern matrix * Matrix_New(int, int, int) ;
 extern matrix * dense(spmatrix *) ;
+extern int check_matrix_dims(int_t, int_t) ;
 extern PyObject * matrix_add(PyObject *, PyObject *) ;
 extern PyObject * matrix_sub(PyObject *, PyObject *) ;
 extern void * convert_mtx_alloc(matrix *, int) ;
@@ -4432,6 +4433,8 @@ spmatrix_mul(PyObject *self, PyObject *other)
 
     void *x, *y, *z = NULL;
     int sp_c = SpMatrix_Check(self) && SpMatrix_Check(other);
+    if (!sp_c && check_matrix_dims(X_NROWS(self), X_NCOLS(other)))
+      return NULL;
     PyObject *C = (sp_c ?
         (PyObject *)SpMatrix_New(SP_NROWS(self), SP_NCOLS(other), 0, id) :
           (PyObject *)Matrix_New(X_NROWS(self), X_NCOLS(other), id));
