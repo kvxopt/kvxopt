@@ -59,6 +59,157 @@ extern void dsyevd_(char *jobz, char *uplo, int *n, double *A, int *ldA,
     int *info);
 
 
+/* Numbers of entries of the cone described by dims. */
+typedef struct {
+    long long lq;        /* nonlinear, 'l' and 'q' components */
+    long long s;         /* 's' components in unpacked storage */
+    long long s_packed;  /* 's' components in packed storage */
+    long long s_diag;    /* diagonals of the 's' components */
+} cone_size;
+
+static int check_matrix(matrix *x, const char *name)
+{
+    if (!Matrix_Check(x) || MAT_ID(x) != DOUBLE) {
+        PyErr_Format(PyExc_TypeError, "%s must be a matrix with typecode 'd'",
+            name);
+        return -1;
+    }
+    return 0;
+}
+
+/* Checks that x is a 'd' matrix with at least offset + n elements. */
+static int check_vector(matrix *x, const char *name, int offset, long long n)
+{
+    if (check_matrix(x, name) < 0) return -1;
+    if (offset < 0) {
+        PyErr_Format(PyExc_TypeError, "offset of %s must be a nonnegative "
+            "integer", name);
+        return -1;
+    }
+    if (offset + n > MAT_LGT(x)) {
+        PyErr_Format(PyExc_TypeError, "length of %s is too small", name);
+        return -1;
+    }
+    return 0;
+}
+
+static PyObject *get_item(PyObject *dict, const char *name, const char *key)
+{
+    PyObject *item = PyDict_GetItemString(dict, key);
+    if (!item)
+        PyErr_Format(PyExc_KeyError, "missing item %s['%s']", name, key);
+    return item;
+}
+
+static PyObject *get_list(PyObject *dict, const char *name, const char *key)
+{
+    PyObject *item = get_item(dict, name, key);
+    if (item && !PyList_Check(item)) {
+        PyErr_Format(PyExc_TypeError, "%s['%s'] must be a list", name, key);
+        return NULL;
+    }
+    return item;
+}
+
+/* Converts a dimension in dims[key].  Returns -1 on error. */
+static long long get_dim(PyObject *value, const char *key, int min)
+{
+    long long n = PyLong_AsLongLong(value);
+    if (n == -1 && PyErr_Occurred()) return -1;
+    if (n < min || n > INT_MAX) {
+        PyErr_Format(PyExc_ValueError, "invalid dimension in dims['%s']",
+            key);
+        return -1;
+    }
+    return n;
+}
+
+/*
+ * Validates dims and mnl, and computes the size of the cone.  The functions
+ * below pass these sizes to BLAS and LAPACK, that do not check them.
+ */
+static int get_cone_size(PyObject *dims, int mnl, cone_size *size)
+{
+    PyObject *O;
+    Py_ssize_t i;
+    long long n;
+
+    if (!PyDict_Check(dims)) PY_ERR_INT(PyExc_TypeError,
+        "dims must be a dictionary");
+    if (mnl < 0) PY_ERR_INT(PyExc_ValueError,
+        "mnl must be a nonnegative integer");
+
+    if (!(O = get_item(dims, "dims", "l"))) return -1;
+    if ((n = get_dim(O, "l", 0)) < 0) return -1;
+    size->lq = mnl + n;
+
+    if (!(O = get_list(dims, "dims", "q"))) return -1;
+    for (i = 0; i < PyList_GET_SIZE(O); i++){
+        if ((n = get_dim(PyList_GET_ITEM(O, i), "q", 1)) < 0) return -1;
+        size->lq += n;
+    }
+
+    size->s = size->s_packed = size->s_diag = 0;
+    if (!(O = get_list(dims, "dims", "s"))) return -1;
+    for (i = 0; i < PyList_GET_SIZE(O); i++){
+        if ((n = get_dim(PyList_GET_ITEM(O, i), "s", 0)) < 0) return -1;
+        size->s += n*n;
+        size->s_packed += n*(n+1)/2;
+        size->s_diag += n;
+        if (size->s > INT_MAX) break;
+    }
+    if (size->lq + size->s > INT_MAX) PY_ERR_INT(PyExc_ValueError,
+        "dims is too large");
+    return 0;
+}
+
+/* Validates the arguments of scale(). */
+static int check_scaling(matrix *x, PyObject *W, int inverse)
+{
+    PyObject *v, *beta, *r;
+    matrix *a;
+    Py_ssize_t k;
+    long long n = 0;
+    const char *dnl = (inverse == 'N') ? "dnl" : "dnli",
+        *d = (inverse == 'N') ? "d" : "di",
+        *rname = (inverse == 'N') ? "r" : "rti";
+
+    if (check_matrix(x, "x") < 0) return -1;
+    if (!PyDict_Check(W)) PY_ERR_INT(PyExc_TypeError,
+        "W must be a dictionary");
+
+    if ((a = (matrix *) PyDict_GetItemString(W, dnl))){
+        if (check_matrix(a, "W['dnl']") < 0) return -1;
+        n += MAT_LGT(a);
+    }
+    if (!(a = (matrix *) get_item(W, "W", d)) ||
+        check_matrix(a, "W['d']") < 0) return -1;
+    n += MAT_LGT(a);
+
+    if (!(v = get_list(W, "W", "v")) || !(beta = get_list(W, "W", "beta")) ||
+        !(r = get_list(W, "W", rname))) return -1;
+    if (PyList_GET_SIZE(beta) < PyList_GET_SIZE(v)) PY_ERR_INT(
+        PyExc_ValueError, "W['beta'] and W['v'] have different lengths");
+    for (k = 0; k < PyList_GET_SIZE(v); k++){
+        a = (matrix *) PyList_GET_ITEM(v, k);
+        if (check_vector(a, "W['v'][k]", 0, 1) < 0) return -1;
+        if (!PyFloat_Check(PyList_GET_ITEM(beta, k))) PY_ERR_INT(
+            PyExc_TypeError, "W['beta'] must be a list of floats");
+        n += MAT_NROWS(a);
+    }
+    for (k = 0; k < PyList_GET_SIZE(r); k++){
+        a = (matrix *) PyList_GET_ITEM(r, k);
+        if (check_matrix(a, "W['r'][k]") < 0) return -1;
+        if (MAT_NROWS(a) != MAT_NCOLS(a)) PY_ERR_INT(PyExc_TypeError,
+            "W['r'] must be a list of square matrices");
+        n += MAT_LGT(a);
+    }
+    if (n > MAT_NROWS(x)) PY_ERR_INT(PyExc_TypeError,
+        "number of rows of x is too small");
+    return 0;
+}
+
+
 static char doc_scale[] =
     "Applies Nesterov-Todd scaling or its inverse.\n\n"
     "scale(x, W, trans = 'N', inverse = 'N')\n\n"
@@ -104,6 +255,8 @@ static PyObject* scale(PyObject *self, PyObject *args, PyObject *kwrds)
     if (!PyArg_ParseTupleAndKeywords(args, kwrds, "OO|cc", kwlist,
         &x, &W, &trans, &inverse)) return NULL;
 #endif
+
+    if (check_scaling(x, W, inverse) < 0) return NULL;
 
     xr = x->nrows;
     xc = x->ncols;
@@ -255,6 +408,7 @@ static char doc_scale2[] =
 
 static PyObject* scale2(PyObject *self, PyObject *args, PyObject *kwrds)
 {
+    cone_size size;
     matrix *lmbda, *x;
     PyObject *dims, *O, *Ok;
 #if PY_MAJOR_VERSION >= 3
@@ -273,6 +427,10 @@ static PyObject* scale2(PyObject *self, PyObject *args, PyObject *kwrds)
     if (!PyArg_ParseTupleAndKeywords(args, kwrds, "OOO|ic", kwlist, &lmbda,
         &x, &dims, &m, &inverse)) return NULL;
 #endif
+
+    if (get_cone_size(dims, m, &size) < 0 ||
+        check_vector(lmbda, "lmbda", 0, size.lq + size.s_diag) < 0 ||
+        check_vector(x, "x", 0, size.lq + size.s) < 0) return NULL;
 
 
     /*
@@ -411,6 +569,7 @@ static char doc_pack[] =
 
 static PyObject* pack(PyObject *self, PyObject *args, PyObject *kwrds)
 {
+    cone_size size;
     matrix *x, *y;
     PyObject *O, *Ok, *dims;
     double a;
@@ -419,6 +578,10 @@ static PyObject* pack(PyObject *self, PyObject *args, PyObject *kwrds)
 
     if (!PyArg_ParseTupleAndKeywords(args, kwrds, "OOO|iii", kwlist, &x,
         &y, &dims, &nlq, &ox, &oy)) return NULL;
+
+    if (get_cone_size(dims, nlq, &size) < 0 ||
+        check_vector(x, "x", ox, size.lq + size.s) < 0 ||
+        check_vector(y, "y", oy, size.lq + size.s_packed) < 0) return NULL;
 
     O = PyDict_GetItemString(dims, "l");
 #if PY_MAJOR_VERSION >= 3
@@ -475,6 +638,7 @@ static char doc_pack2[] =
 
 static PyObject* pack2(PyObject *self, PyObject *args, PyObject *kwrds)
 {
+    cone_size size;
     matrix *x;
     PyObject *O, *Ok, *dims;
     double a = sqrt(2.0), *wrk;
@@ -483,6 +647,11 @@ static PyObject* pack2(PyObject *self, PyObject *args, PyObject *kwrds)
 
     if (!PyArg_ParseTupleAndKeywords(args, kwrds, "OO|i", kwlist, &x,
         &dims, &nlq)) return NULL;
+
+    if (get_cone_size(dims, nlq, &size) < 0 || check_matrix(x, "x") < 0)
+        return NULL;
+    if (size.lq + size.s > MAT_NROWS(x))
+        PY_ERR_TYPE("number of rows of x is too small");
 
     xr = x->nrows;
     xc = x->ncols;
@@ -514,7 +683,7 @@ static PyObject* pack2(PyObject *self, PyObject *args, PyObject *kwrds)
 #endif
     }
     if (!maxn) return Py_BuildValue("");
-    if (!(wrk = (double *) calloc(maxn * xc, sizeof(double))))
+    if (!(wrk = (double *) calloc((size_t) maxn * xc, sizeof(double))))
         return PyErr_NoMemory();
 
     for (i = 0, iu = nlq, ip = nlq; i < (int) PyList_Size(O); i++){
@@ -551,6 +720,7 @@ static char doc_unpack[] =
 
 static PyObject* unpack(PyObject *self, PyObject *args, PyObject *kwrds)
 {
+    cone_size size;
     matrix *x, *y;
     PyObject *O, *Ok, *dims;
     double a = 1.0 / sqrt(2.0);
@@ -559,6 +729,10 @@ static PyObject* unpack(PyObject *self, PyObject *args, PyObject *kwrds)
 
     if (!PyArg_ParseTupleAndKeywords(args, kwrds, "OOO|iii", kwlist, &x,
         &y, &dims, &m, &ox, &oy)) return NULL;
+
+    if (get_cone_size(dims, m, &size) < 0 ||
+        check_vector(x, "x", ox, size.lq + size.s_packed) < 0 ||
+        check_vector(y, "y", oy, size.lq + size.s) < 0) return NULL;
 
     O = PyDict_GetItemString(dims, "l");
 #if PY_MAJOR_VERSION >= 3
@@ -616,6 +790,9 @@ static PyObject* symm(PyObject *self, PyObject *args, PyObject *kwrds)
     if (!PyArg_ParseTupleAndKeywords(args, kwrds, "Oi|i", kwlist, &x, &n,
         &ox)) return NULL;
 
+    if (check_vector(x, "x", ox, n > 1 ? (long long) n*n : 0) < 0)
+        return NULL;
+
     if (n > 1) for (k = 0; k < n; k++){
         len = n-k-1;
         dcopy_(&len, MAT_BUFD(x) + ox + k*(n+1) + 1, &int1, MAT_BUFD(x) +
@@ -633,6 +810,7 @@ static char doc_sprod[] =
 
 static PyObject* sprod(PyObject *self, PyObject *args, PyObject *kwrds)
 {
+    cone_size size;
     matrix *x, *y;
     PyObject *dims, *O, *Ok;
     int i, j, k, mk, len, maxn, ind = 0, ind2, int0 = 0, int1 = 1, ld;
@@ -651,6 +829,11 @@ static PyObject* sprod(PyObject *self, PyObject *args, PyObject *kwrds)
     if (!PyArg_ParseTupleAndKeywords(args, kwrds, "OOO|ic", kwlist, &x, &y,
         &dims, &ind, &diag)) return NULL;
 #endif
+
+    if (get_cone_size(dims, ind, &size) < 0 ||
+        check_vector(x, "x", 0, size.lq + size.s) < 0 ||
+        check_vector(y, "y", 0, size.lq + (diag == 'N' ? size.s :
+        size.s_diag)) < 0) return NULL;
 
 
     /*
@@ -774,6 +957,7 @@ static char doc_sinv[] =
 
 static PyObject* sinv(PyObject *self, PyObject *args, PyObject *kwrds)
 {
+    cone_size size;
     matrix *x, *y;
     PyObject *dims, *O, *Ok;
     int i, j, k, mk, len, maxn, ind = 0, ind2, int0 = 0, int1 = 1;
@@ -782,6 +966,10 @@ static PyObject* sinv(PyObject *self, PyObject *args, PyObject *kwrds)
 
     if (!PyArg_ParseTupleAndKeywords(args, kwrds, "OOO|i", kwlist, &x, &y,
         &dims, &ind)) return NULL;
+
+    if (get_cone_size(dims, ind, &size) < 0 ||
+        check_vector(x, "x", 0, size.lq + size.s) < 0 ||
+        check_vector(y, "y", 0, size.lq + size.s_diag) < 0) return NULL;
 
 
     /*
@@ -886,6 +1074,7 @@ static char doc_trisc[] =
 
 static PyObject* trisc(PyObject *self, PyObject *args, PyObject *kwrds)
 {
+    cone_size size;
     matrix *x;
     double dbl0 = 0.0, dbl2 = 2.0;
     int ox = 0, i, k, nk, len, int1 = 1;
@@ -894,6 +1083,9 @@ static PyObject* trisc(PyObject *self, PyObject *args, PyObject *kwrds)
 
     if (!PyArg_ParseTupleAndKeywords(args, kwrds, "OO|i", kwlist, &x,
         &dims, &ox)) return NULL;
+
+    if (get_cone_size(dims, 0, &size) < 0 ||
+        check_vector(x, "x", ox, size.lq + size.s) < 0) return NULL;
 
     O = PyDict_GetItemString(dims, "l");
 #if PY_MAJOR_VERSION >= 3
@@ -939,6 +1131,7 @@ static char doc_triusc[] =
 
 static PyObject* triusc(PyObject *self, PyObject *args, PyObject *kwrds)
 {
+    cone_size size;
     matrix *x;
     double dbl5 = 0.5;
     int ox = 0, i, k, nk, len, int1 = 1;
@@ -947,6 +1140,9 @@ static PyObject* triusc(PyObject *self, PyObject *args, PyObject *kwrds)
 
     if (!PyArg_ParseTupleAndKeywords(args, kwrds, "OO|i", kwlist, &x,
         &dims, &ox)) return NULL;
+
+    if (get_cone_size(dims, 0, &size) < 0 ||
+        check_vector(x, "x", ox, size.lq + size.s) < 0) return NULL;
 
     O = PyDict_GetItemString(dims, "l");
 #if PY_MAJOR_VERSION >= 3
@@ -990,6 +1186,7 @@ static char doc_sdot[] =
 
 static PyObject* sdot(PyObject *self, PyObject *args, PyObject *kwrds)
 {
+    cone_size size;
     matrix *x, *y;
     int m = 0, int1 = 1, i, k, nk, inc, len;
     double a;
@@ -998,6 +1195,10 @@ static PyObject* sdot(PyObject *self, PyObject *args, PyObject *kwrds)
 
     if (!PyArg_ParseTupleAndKeywords(args, kwrds, "OOO|i", kwlist, &x, &y,
         &dims, &m)) return NULL;
+
+    if (get_cone_size(dims, m, &size) < 0 ||
+        check_vector(x, "x", 0, size.lq + size.s) < 0 ||
+        check_vector(y, "y", 0, size.lq + size.s) < 0) return NULL;
 
     O = PyDict_GetItemString(dims, "l");
 #if PY_MAJOR_VERSION >= 3
@@ -1051,6 +1252,7 @@ static char doc_max_step[] =
 
 static PyObject* max_step(PyObject *self, PyObject *args, PyObject *kwrds)
 {
+    cone_size size;
     matrix *x, *sigma = NULL;
     PyObject *dims, *O, *Ok;
     int i, mk, len, maxn, ind = 0, ind2, int1 = 1, ld, Ns = 0, info, lwork,
@@ -1061,6 +1263,12 @@ static PyObject* max_step(PyObject *self, PyObject *args, PyObject *kwrds)
 
     if (!PyArg_ParseTupleAndKeywords(args, kwrds, "OO|iO", kwlist, &x,
         &dims, &ind, &sigma)) return NULL;
+
+    if ((PyObject *) sigma == Py_None) sigma = NULL;
+    if (get_cone_size(dims, ind, &size) < 0 ||
+        check_vector(x, "x", 0, size.lq + size.s) < 0) return NULL;
+    if (sigma && check_vector(sigma, "sigma", 0, size.s_diag) < 0)
+        return NULL;
 
     O = PyDict_GetItemString(dims, "l");
 #if PY_MAJOR_VERSION >= 3

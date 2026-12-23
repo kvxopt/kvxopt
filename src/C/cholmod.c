@@ -378,9 +378,10 @@ static PyObject* numeric(PyObject *self, PyObject *args)
     Lc = (cholmod_factor *) PyCapsule_GetPointer(F, descr);
 
     if (!(Ac = pack(A, uplo))) return PyErr_NoMemory();
-    status = Common.status;
     Py_BEGIN_ALLOW_THREADS
     CHOL(factorize) (Ac, Lc, &Common);
+    /* Save the status before free_sparse and finish can reset it. */
+    status = Common.status;
     CHOL(free_sparse)(&Ac, &Common);
     CHOL(finish)(&Common);
     Py_END_ALLOW_THREADS
@@ -491,7 +492,7 @@ static PyObject* solve(PyObject *self, PyObject *args, PyObject *kwrds)
     if (ldB == 0) ldB = MAX(1,MAT_NROWS(B));
     if (ldB < MAX(1,n)) err_ld("ldB");
     if (oB < 0) err_nn_int("offsetB");
-    if (oB + (nrhs-1)*ldB + n > MAT_LGT(B)) err_buf_len("B");
+    if (oB + (int_t) (nrhs-1)*ldB + n > MAT_LGT(B)) err_buf_len("B");
 
     cholmod_dense *x;
     cholmod_dense *b = CHOL(allocate_dense)(n, 1, n,
@@ -675,7 +676,7 @@ static PyObject* linsolve(PyObject *self, PyObject *args,
     if (ldB == 0) ldB = MAX(1,MAT_NROWS(B));
     if (ldB < MAX(1,n)) err_ld("ldB");
     if (oB < 0) err_nn_int("offsetB");
-    if (oB + (nrhs-1)*ldB + n > MAT_LGT(B)) err_buf_len("B");
+    if (oB + (int_t) (nrhs-1)*ldB + n > MAT_LGT(B)) err_buf_len("B");
 
     if (P) {
         if (!Matrix_Check(P) || MAT_ID(P) != INT) err_int_mtrx("p");
