@@ -79,6 +79,53 @@ static void free_umfpack_z_numeric(void *F)
     UMFZ(free_numeric)(&Fptr);
 }
 
+/* umfpack_*_get_symbolic has an extra output argument (Dmap) since v6. */
+#if UMFPACK_MAIN_VERSION >= 6
+#define SYMBOLIC_DIMS(get_symbolic, m, n, F) get_symbolic(m, n, NULL, NULL, \
+    NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, F)
+#else
+#define SYMBOLIC_DIMS(get_symbolic, m, n, F) get_symbolic(m, n, NULL, NULL, \
+    NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, F)
+#endif
+
+/*
+ * UMFPACK takes the dimensions from the factorization, not from A, so it reads
+ * and writes out of bounds if they differ.
+ */
+static int check_dims(spmatrix *A, int_t status, int_t n_row, int_t n_col)
+{
+    if (status != UMFPACK_OK) {
+        set_umfpack_error("UMFPACK ERROR", (int) status);
+        return -1;
+    }
+    if (SP_NROWS(A) != n_row || SP_NCOLS(A) != n_col)
+        PY_ERR_INT(PyExc_ValueError, "A and its factorization have "
+            "different dimensions");
+    return 0;
+}
+
+static int check_symbolic(spmatrix *A, void *F)
+{
+    int_t m = 0, n = 0, status;
+
+    if (SP_ID(A) == DOUBLE)
+        status = SYMBOLIC_DIMS(UMFD(get_symbolic), &m, &n, F);
+    else
+        status = SYMBOLIC_DIMS(UMFZ(get_symbolic), &m, &n, F);
+    return check_dims(A, status, m, n);
+}
+
+static int check_numeric(spmatrix *A, void *F)
+{
+    int_t lnz, unz, nz_udiag, m = 0, n = 0, status;
+
+    if (SP_ID(A) == DOUBLE)
+        status = UMFD(get_lunz)(&lnz, &unz, &m, &n, &nz_udiag, F);
+    else
+        status = UMFZ(get_lunz)(&lnz, &unz, &m, &n, &nz_udiag, F);
+    return check_dims(A, status, m, n);
+}
+
 static char doc_linsolve[] =
     "Solves a sparse set of linear equations.\n\n"
     "linsolve(A, B, trans='N', nrhs=B.size[1], ldB=max(1,B.size[0]),\n"
@@ -128,7 +175,7 @@ static PyObject* linsolve(PyObject *self, PyObject *args,
     if (ldB == 0) ldB = MAX(1,B->nrows);
     if (ldB < MAX(1,n)) err_ld("ldB");
     if (oB < 0) err_nn_int("offsetB");
-    if (oB + (nrhs-1)*ldB + n > MAT_LGT(B)) err_buf_len("B");
+    if (oB + (int_t) (nrhs-1)*ldB + n > MAT_LGT(B)) err_buf_len("B");
 
     if (trans != 'N' && trans != 'T' && trans != 'C')
         err_char("trans", "'N', 'T', 'C'");
@@ -328,6 +375,7 @@ static PyObject* numeric(PyObject *self, PyObject *args)
                 "factor of a 'd' matrix");
             if (!(Fsptr = (void *) PyCapsule_GetPointer(Fs, descrdFs)))
                 err_CO("Fs");
+            if (check_symbolic(A, Fsptr) < 0) return NULL;
             Py_BEGIN_ALLOW_THREADS
             UMFD(numeric)(SP_COL(A), SP_ROW(A), SP_VAL(A), Fsptr, &numeric,
                 NULL, info);
@@ -347,6 +395,7 @@ static PyObject* numeric(PyObject *self, PyObject *args)
                 "factor of a 'z' matrix");
             if (!(Fsptr = (void *) PyCapsule_GetPointer(Fs, descrzFs)))
                 err_CO("Fs");
+            if (check_symbolic(A, Fsptr) < 0) return NULL;
             Py_BEGIN_ALLOW_THREADS
             UMFZ(numeric)(SP_COL(A), SP_ROW(A), SP_VAL(A), NULL, Fsptr,
                 &numeric, NULL, info);
@@ -416,6 +465,9 @@ static PyObject* get_numeric(PyObject *self, PyObject *args, PyObject *kwrds)
         TypeCheck_Capsule(F, descrzFn, "F is not the UMFPACK numeric factor "
             "of a 'z' matrix");
     }
+
+    if (check_numeric(A, PyCapsule_GetPointer(F, PyCapsule_GetName(F))) < 0)
+        return NULL;
 
     switch (SP_ID(A)) {
         case DOUBLE:
@@ -611,6 +663,8 @@ static PyObject* solve(PyObject *self, PyObject *args, PyObject *kwrds)
             "of a 'z' matrix");
     }
 
+    if (check_numeric(A, PyCapsule_GetPointer(F, PyCapsule_GetName(F))) < 0)
+        return NULL;
 
     if (!Matrix_Check(B) || MAT_ID(B) != SP_ID(A))
         PY_ERR_TYPE("B must a dense matrix of the same numeric type "
@@ -620,7 +674,7 @@ static PyObject* solve(PyObject *self, PyObject *args, PyObject *kwrds)
     if (ldB == 0) ldB = MAX(1,B->nrows);
     if (ldB < MAX(1,n)) err_ld("ldB");
     if (oB < 0) err_nn_int("offsetB");
-    if (oB + (nrhs-1)*ldB + n > MAT_LGT(B)) err_buf_len("B");
+    if (oB + (int_t) (nrhs-1)*ldB + n > MAT_LGT(B)) err_buf_len("B");
 
     if (trans != 'N' && trans != 'T' && trans != 'C')
         err_char("trans", "'N', 'T', 'C'");

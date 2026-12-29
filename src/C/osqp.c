@@ -35,8 +35,8 @@
         } else if (PYINT_CHECK(value)) {                                     \
             settings->opt_name = PYINT_AS_LONG(value);                       \
         } else {                                                             \
-            PyErr_WarnEx(NULL, "Invalid value for parameter:" str(opt_name), \
-                         1);                                                 \
+            if (PyErr_WarnEx(NULL, "Invalid value for parameter:"            \
+                             str(opt_name), 1) < 0) goto OPTION_ERROR;       \
         }                                                                    \
     }
 
@@ -45,8 +45,8 @@
         if (PYINT_CHECK(value)) {                                            \
             settings->opt_name = PYINT_AS_LONG(value);                       \
         } else {                                                             \
-            PyErr_WarnEx(NULL, "Invalid value for parameter:" str(opt_name), \
-                         1);                                                 \
+            if (PyErr_WarnEx(NULL, "Invalid value for parameter:"            \
+                             str(opt_name), 1) < 0) goto OPTION_ERROR;       \
         }                                                                    \
     }
 
@@ -203,7 +203,7 @@ static PyObject *resize_problem(spmatrix *G, matrix *h, spmatrix *A,
         MAT_BUFD(l)[i] = MAT_BUFD(u)[i] = MAT_BUFD(b)[j];
 
     if (!(res = PyTuple_New(3))) {
-        if (SP_NNZ(A)) Py_DECREF(Anew);
+        if (A) Py_DECREF(Anew);
         Py_DECREF(l);
         Py_DECREF(u);
         return NULL;
@@ -233,7 +233,6 @@ static int solve_problem(spmatrix *P, matrix *q, spmatrix *A, matrix *l,
     PyObject *key, *value;
     matrix *x, *z;
     int_t i, exitflag, pos = 0;
-    char msg[100];
     int error = 0;
 
     OSQPSolver *solver = NULL;
@@ -256,8 +255,9 @@ static int solve_problem(spmatrix *P, matrix *q, spmatrix *A, matrix *l,
      */
     if (!(opts && PyDict_Check(opts)))
         opts = PyObject_GetAttrString(osqp_module, "options");
+    else
+        Py_INCREF(opts);
     if (!opts || !PyDict_Check(opts)) {
-        free(settings);
         PyErr_SetString(PyExc_AttributeError,
                         "missing osqp.options dictionary");
         error = 1;
@@ -288,7 +288,8 @@ static int solve_problem(spmatrix *P, matrix *q, spmatrix *A, matrix *l,
                 if (PYINT_CHECK(value)) {
                     settings->polishing = PYINT_AS_LONG(value);
                 } else {
-                    PyErr_WarnEx(NULL, "Invalid value for parameter:polish", 1);
+                    if (PyErr_WarnEx(NULL, "Invalid value for parameter:polish", 1) < 0)
+                        goto OPTION_ERROR;
                 }
             }
             else IF_PARSE_INT_OPT(polishing, key, value)
@@ -300,18 +301,22 @@ static int solve_problem(spmatrix *P, matrix *q, spmatrix *A, matrix *l,
                 if (PYINT_CHECK(value)) {
                     settings->warm_starting = PYINT_AS_LONG(value);
                 } else {
-                    PyErr_WarnEx(NULL, "Invalid value for parameter:warm_start", 1);
+                    if (PyErr_WarnEx(NULL, "Invalid value for parameter:warm_start", 1) < 0)
+                        goto OPTION_ERROR;
                 }
             }
             else IF_PARSE_INT_OPT(warm_starting, key, value)
             else IF_PARSE_FLOAT_OPT(time_limit, key, value)
             else{
-                strcpy(msg, "Invalid parameter name: ");
-                strcat(msg, PyStr_AsString(key));
-                PyErr_WarnEx(NULL, msg, 1);
+                if (PyErr_WarnFormat(PyExc_RuntimeWarning, 1,
+                                     "Invalid parameter name: %U", key) < 0)
+                    goto OPTION_ERROR;
             }
         }
     }
+
+    /* An integer option may not fit in a C long */
+    if (PyErr_Occurred()) goto OPTION_ERROR;
 
     // Create CSC matrices for OSQP
     // Need to convert int_t (Py_ssize_t) to OSQPInt and manually manage memory
@@ -503,6 +508,7 @@ static int solve_problem(spmatrix *P, matrix *q, spmatrix *A, matrix *l,
 
 
 CLEAN:
+    Py_XDECREF(opts);
     free(settings);
     if (solver) osqp_cleanup(solver);
     
@@ -518,6 +524,32 @@ CLEAN:
     if (P_colptr) free(P_colptr);
 
     return error;
+
+OPTION_ERROR:
+    error = 1;
+    goto CLEAN;
+}
+
+/* Sets the exception for a nonzero return value of solve_problem, unless it
+ * already set one. */
+static PyObject *set_osqp_error(int_t error) {
+    if (PyErr_Occurred()) return NULL;
+
+    switch (error) {
+        case 100:
+        case OSQP_MEM_ALLOC_ERROR:
+            return PyErr_NoMemory();
+        case OSQP_DATA_VALIDATION_ERROR:
+        case OSQP_SETTINGS_VALIDATION_ERROR:
+        case OSQP_NONCVX_ERROR:
+            PyErr_Format(PyExc_ValueError, "OSQP error: %s",
+                         osqp_error_message((OSQPInt)error));
+            return NULL;
+        default:
+            PyErr_Format(PyExc_RuntimeError, "OSQP error: %s",
+                         osqp_error_message((OSQPInt)error));
+            return NULL;
+    }
 }
 
 static char doc_solve[] =
@@ -576,10 +608,7 @@ static PyObject *solve(PyObject *self, PyObject *args, PyObject *kwargs) {
 
     error = solve_problem(P, q, A, l, u, opts, &res);
 
-    if (error == 100)
-        return PyErr_NoMemory();
-    else if (error)
-        return NULL;
+    if (error) return set_osqp_error(error);
 
     return res;
 }
@@ -638,6 +667,7 @@ static PyObject *qp(PyObject *self, PyObject *args, PyObject *kwargs) {
     }
 
     if ((PyObject *)b == Py_None) b = NULL;
+    if (A && !b) err_dbl_mtrx("b");
     if (b) {
         if (!Matrix_Check(b) || b->id != DOUBLE) err_dbl_mtrx("b");
         if ((b->nrows != p || b->ncols != 1)) {
@@ -678,12 +708,7 @@ static PyObject *qp(PyObject *self, PyObject *args, PyObject *kwargs) {
     Py_DECREF(l);
     Py_DECREF(u);
 
-    if (error == 100) {
-        PyErr_NoMemory();
-        return NULL;
-    }
-    else if (error)
-        return NULL;
+    if (error) return set_osqp_error(error);
 
     if (!(res = PyTuple_New(4))) return PyErr_NoMemory();
 

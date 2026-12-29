@@ -75,6 +75,53 @@ static void free_klu_z_numeric(PyObject *F) {
         KLUZ(free_numeric)(&Fptr, &Common);
 }
 
+/*
+ * klu_factor trusts that A has the pattern given to klu_analyze and accesses
+ * memory out of bounds if it does not.  Checks what it relies on: A(P,Q) is
+ * block upper triangular with the blocks of S, and has exactly S->nzoff entries
+ * outside of the diagonal blocks.
+ */
+static int check_symbolic(spmatrix *A, KLU(symbolic) *S)
+{
+    int_t b, k, p, row, noff = 0, *Pinv;
+    int valid = 1;
+
+    if (SP_NROWS(A) != S->n || SP_NCOLS(A) != S->n)
+        PY_ERR_INT(PyExc_ValueError, "A and Fs have different dimensions");
+
+    if (!(Pinv = malloc(S->n * sizeof(int_t)))) {
+        PyErr_NoMemory();
+        return -1;
+    }
+    for (k = 0; k < S->n; k++) Pinv[S->P[k]] = k;
+
+    for (b = 0; b < S->nblocks && valid; b++)
+        for (k = S->R[b]; k < S->R[b+1] && valid; k++)
+            for (p = SP_COL(A)[S->Q[k]]; p < SP_COL(A)[S->Q[k]+1]; p++) {
+                row = Pinv[SP_ROW(A)[p]];
+                if (row < S->R[b]) noff++;
+                else if (row >= S->R[b+1]) valid = 0;
+            }
+    free(Pinv);
+
+    if (!valid || noff != S->nzoff)
+        PY_ERR_INT(PyExc_ValueError, "A and Fs have different sparsity "
+                   "patterns");
+    return 0;
+}
+
+/* Checks that A, S and N belong to the same factorization. */
+static int check_numeric(spmatrix *A, KLU(symbolic) *S, KLU(numeric) *N)
+{
+    if (SP_NROWS(A) != N->n || SP_NCOLS(A) != N->n)
+        PY_ERR_INT(PyExc_ValueError, "A and the numeric factorization have "
+                   "different dimensions");
+    if (S->n != N->n || S->nblocks != N->nblocks || S->nzoff != N->nzoff)
+        PY_ERR_INT(PyExc_ValueError, "the symbolic and numeric "
+                   "factorizations do not match");
+    return 0;
+}
+
 static char doc_linsolve[] =
     "Solves a sparse set of linear equations.\n\n"
     "linsolve(A, B, trans='N', nrhs=B.size[1], ldB=max(1,B.size[0]),\n"
@@ -131,7 +178,7 @@ static PyObject* linsolve(PyObject *self, PyObject *args,
     if (ldB == 0) ldB = MAX(1, B->nrows);
     if (ldB < MAX(1, n)) err_ld("ldB");
     if (oB < 0) err_nn_int("offsetB");
-    if (oB + (nrhs - 1)*ldB + n > MAT_LGT(B)) err_buf_len("B");
+    if (oB + (int_t) (nrhs - 1)*ldB + n > MAT_LGT(B)) err_buf_len("B");
 
 
     if (trans != 'N' && trans != 'T' && trans != 'C')
@@ -191,16 +238,16 @@ static PyObject* linsolve(PyObject *self, PyObject *args,
     Py_BEGIN_ALLOW_THREADS
     if (SP_ID(A) == DOUBLE) {
         if (trans == 'N')
-            KLUD(solve)(Symbolic, Numeric, n, nrhs, MAT_BUFD(B), &Common);
+            KLUD(solve)(Symbolic, Numeric, ldB, nrhs, MAT_BUFD(B) + oB, &Common);
         else
-            KLUD(tsolve)(Symbolic, Numeric, n, nrhs, MAT_BUFD(B), &Common);
+            KLUD(tsolve)(Symbolic, Numeric, ldB, nrhs, MAT_BUFD(B) + oB, &Common);
     }
     else {
         if (trans == 'N')
-            KLUZ(solve)(Symbolic, Numeric, n, nrhs, (double *) MAT_BUFZ(B),
+            KLUZ(solve)(Symbolic, Numeric, ldB, nrhs, (double *) (MAT_BUFZ(B) + oB),
                             &Common);
         else
-            KLUZ(tsolve)(Symbolic, Numeric, n, nrhs, (double *) MAT_BUFZ(B),
+            KLUZ(tsolve)(Symbolic, Numeric, ldB, nrhs, (double *) (MAT_BUFZ(B) + oB),
                          trans == 'C' ? 1 : 0, &Common);
     }
     Py_END_ALLOW_THREADS
@@ -337,6 +384,7 @@ static PyObject* numeric(PyObject *self, PyObject *args, PyObject *kwrds)
                           "factor of a 'd' matrix");
         if (!(Fsptr = (KLU(symbolic) *) PyCapsule_GetPointer(Fs, descrdFs)))
             err_CO("Fs");
+        if (check_symbolic(A, Fsptr) < 0) return NULL;
 
         Py_BEGIN_ALLOW_THREADS
         Numeric = KLUD(factor)(SP_COL(A), SP_ROW(A), SP_VAL(A), Fsptr, &Common);
@@ -356,7 +404,7 @@ static PyObject* numeric(PyObject *self, PyObject *args, PyObject *kwrds)
                           "factor of a 'z' matrix");
         if (!(Fsptr = (KLU(symbolic) *) PyCapsule_GetPointer(Fs, descrzFs)))
             err_CO("Fs");
-
+        if (check_symbolic(A, Fsptr) < 0) return NULL;
 
         Py_BEGIN_ALLOW_THREADS
         Numeric = KLUZ(factor)(SP_COL(A), SP_ROW(A), SP_VAL(A), Fsptr, &Common);
@@ -446,6 +494,8 @@ static PyObject* get_numeric(PyObject *self, PyObject *args, PyObject *kwrds)
             break;
 
     }
+    if (check_numeric(A, symbolic, numeric) < 0) return NULL;
+
     lnz = numeric->lnz;
     unz = numeric->unz;
     fnz = numeric->nzoff;
@@ -634,6 +684,10 @@ static PyObject* solve(PyObject *self, PyObject *args, PyObject *kwrds)
     }
 
 
+    if (check_numeric(A, PyCapsule_GetPointer(Fs, PyCapsule_GetName(Fs)),
+                      PyCapsule_GetPointer(F, PyCapsule_GetName(F))) < 0)
+        return NULL;
+
     if (!Matrix_Check(B) || MAT_ID(B) != SP_ID(A))
         PY_ERR_TYPE("B must a dense matrix of the same numeric type "
                     "as A");
@@ -642,7 +696,7 @@ static PyObject* solve(PyObject *self, PyObject *args, PyObject *kwrds)
     if (ldB == 0) ldB = MAX(1, B->nrows);
     if (ldB < MAX(1, n)) err_ld("ldB");
     if (oB < 0) err_nn_int("offsetB");
-    if (oB + (nrhs - 1)*ldB + n > MAT_LGT(B)) err_buf_len("B");
+    if (oB + (int_t) (nrhs - 1)*ldB + n > MAT_LGT(B)) err_buf_len("B");
 
     if (trans != 'N' && trans != 'T' && trans != 'C')
         err_char("trans", "'N', 'T', 'C'");
@@ -655,21 +709,21 @@ static PyObject* solve(PyObject *self, PyObject *args, PyObject *kwrds)
         if (trans == 'N')
             KLUD(solve)(PyCapsule_GetPointer(Fs, descrdFs),
                         PyCapsule_GetPointer(F, descrdFn)
-                        , n, nrhs, MAT_BUFD(B), &Common);
+                        , ldB, nrhs, MAT_BUFD(B) + oB, &Common);
         else
             KLUD(tsolve)(PyCapsule_GetPointer(Fs, descrdFs),
                          PyCapsule_GetPointer(F, descrdFn)
-                         , n, nrhs, MAT_BUFD(B), &Common);
+                         , ldB, nrhs, MAT_BUFD(B) + oB, &Common);
     }
     else {
         if (trans == 'N')
             KLUZ(solve)(PyCapsule_GetPointer(Fs, descrzFs),
                         PyCapsule_GetPointer(F, descrzFn)
-                        , n, nrhs, (double *) MAT_BUFZ(B), &Common);
+                        , ldB, nrhs, (double *) (MAT_BUFZ(B) + oB), &Common);
         else
             KLUZ(tsolve)(PyCapsule_GetPointer(Fs, descrzFs),
                          PyCapsule_GetPointer(F, descrzFn)
-                         , n, nrhs, (double *) MAT_BUFZ(B),  trans == 'C' ? 1 : 0,
+                         , ldB, nrhs, (double *) (MAT_BUFZ(B) + oB),  trans == 'C' ? 1 : 0,
                          &Common);
     }
     Py_END_ALLOW_THREADS
@@ -762,6 +816,8 @@ static PyObject* get_det(PyObject *self, PyObject *args, PyObject *kwrds) {
             err_CO("Fs");
         Uzdiag = Fptr->Udiag;
     }
+
+    if (check_numeric(A, Fsptr, Fptr) < 0) return NULL;
 
     /* This code is based on umfpack_get_determinant.c */
 

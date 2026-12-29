@@ -1,12 +1,7 @@
 #!/bin/bash
 set -e
 
-echo "Installing macOS dependencies..."
-
-# Install Homebrew packages
-brew install cmake openblas glpk gsl fftw suite-sparse
-
-# Build OSQP using bash command instead of direct execution[1][6]
-bash .ci/library_builders/build_osqp.sh
-
-echo "macOS dependencies installed successfully"
+# The compilers, make, perl and cmake are part of the runner image. ccache saves
+# compiling SuiteSparse again for every Python version.
+brew install ccache
+bash .ci/library_builders/build_unix.sh

@@ -54,9 +54,10 @@ if [[ "$OSTYPE" == "msys" || "$OSTYPE" == "cygwin" || "$OSTYPE" == "win32" ]]; t
         echo "SHA256 verification passed"
     fi
 
-    # Extract using PowerShell
+    # Extract using 7-Zip: Expand-Archive fails when Windows PowerShell picks up the
+    # Archive module of PowerShell 7
     echo "Extracting OpenBLAS to ${INSTALL_DIR}..."
-    powershell -Command "Expand-Archive -Path 'openblas-${OPENBLAS_ARCH}.zip' -DestinationPath '${INSTALL_DIR}' -Force"
+    7z x -y -o"${INSTALL_DIR}" "openblas-${OPENBLAS_ARCH}.zip"
 
     dir "${INSTALL_DIR}"
     dir "${INSTALL_DIR}/bin"

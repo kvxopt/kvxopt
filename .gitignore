@@ -19,3 +19,7 @@ gurobi_kvxopt.log
 
 # Auto-generated version file
 src/python/_version.py
+
+# Collected by .ci/scripts/collect_licenses.sh
+licenses/third_party/
+/suitesparse/

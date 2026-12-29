@@ -31,6 +31,10 @@ if "%KVXOPT_BUILD_FFTW%"=="1" (
     echo Skipping FFTW build
 )
 
+REM Collect the license texts of the bundled libraries
+bash .ci/scripts/download_sources.sh C:/kvxopt-sources windows || exit /b 1
+bash .ci/scripts/collect_licenses.sh C:/kvxopt-sources windows || exit /b 1
+
 REM Download OpenBLAS binaries
 bash .ci\library_builders\download_openblas.sh || exit /b 1
 

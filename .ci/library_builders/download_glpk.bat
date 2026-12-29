@@ -6,7 +6,7 @@ if "%GLPK_VERSION%"=="" set "GLPK_VERSION=5.0"
 REM Set archive name and download URL
 set "GLPK_TAR_GZ=glpk-%GLPK_VERSION%.tar.gz"
 set "GLPK_TAR=glpk-%GLPK_VERSION%.tar"
-set "GLPK_URL=http://ftp.gnu.org/gnu/glpk/glpk-%GLPK_VERSION%.tar.gz"
+set "GLPK_URL=https://ftp.gnu.org/gnu/glpk/glpk-%GLPK_VERSION%.tar.gz"
 
 REM Download GLPK
 echo Downloading GLPK version %GLPK_VERSION%...
@@ -26,6 +26,19 @@ if %FILESIZE% LSS 100000 (
     del "%GLPK_TAR_GZ%"
     exit /b 1
 )
+
+REM Verify SHA256 checksum
+if "%GLPK_SHA256%"=="" (
+    echo Error: GLPK_SHA256 is not set
+    exit /b 1
+)
+certutil -hashfile "%GLPK_TAR_GZ%" SHA256 | findstr /i /x "%GLPK_SHA256%" >nul
+if errorlevel 1 (
+    echo Error: SHA256 checksum mismatch for %GLPK_TAR_GZ%
+    certutil -hashfile "%GLPK_TAR_GZ%" SHA256
+    exit /b 1
+)
+echo SHA256 verification passed
 
 REM Extract .tar from .tar.gz using 7-Zip
 echo Extracting %GLPK_TAR_GZ% to %GLPK_TAR%...

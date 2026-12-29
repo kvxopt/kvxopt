@@ -1,12 +1,15 @@
 [build-system]
-requires = ["setuptools>=64", "wheel", "setuptools_scm[toml]>=6.2", "numpy>=1.19.0"]
+requires = ["setuptools>=77.0.3", "wheel", "setuptools_scm[toml]>=6.2"]
 build-backend = "setuptools.build_meta"
 
 [project]
 name = "kvxopt"
 dynamic = ["version"]
 description = "Convex optimization package and Suite Sparse interface"
-license = "GPL-3.0-or-later"
+# KVXOPT itself is GPL-3.0-or-later. The other terms cover the libraries shipped
+# in the wheels: see licenses/THIRD_PARTY.md.
+license = "GPL-3.0-or-later AND GPL-2.0-or-later AND LGPL-2.1-or-later AND BSD-3-Clause AND Apache-2.0 AND MIT AND Zlib"
+license-files = ["LICENSE", "licenses/**/*"]
 authors = [
     { name = "M. Andersen", email = "martin.skovgaard.andersen@gmail.com"},
     { name = "J. Dahl" , email = "dahl.joachim@gmail.com"},
@@ -27,7 +30,6 @@ urls = { "Source" = "https://github.com/kvxopt/kvxopt" }
 
 readme = "README.md"
 requires-python = ">=3.11"
-dependencies = ["numpy>=1.19.0"]
 
 [tool.setuptools_scm]
 write_to = "src/python/_version.py"
@@ -42,6 +44,7 @@ skip = ["cp*-win32", "cp*-manylinux_i686"]
 test-requires = ["numpy", "pytest"]
 test-command = [
     "python -c \"from kvxopt import blas,lapack,glpk,osqp,fftw,gsl,cholmod,umfpack,klu; print('kvxopt import successful')\"",
+    "python {project}/tools/check_wheel_licenses.py",
     "pytest {project}/tests"
 ]
 
@@ -57,6 +60,7 @@ KVXOPT_BUILD_DSDP = "0"
 KVXOPT_BLAS_LIB = "openblas"
 KVXOPT_LAPACK_LIB = "openblas"
 
+# .ci/library_builders/build_unix.sh installs the libraries in /tmp/kvxopt-deps.
 [tool.cibuildwheel.linux.environment]
 KVXOPT_BUILD_GSL = "1"
 KVXOPT_BUILD_FFTW = "1"
@@ -65,14 +69,40 @@ KVXOPT_BUILD_OSQP = "1"
 KVXOPT_BUILD_DSDP = "0"
 KVXOPT_BLAS_LIB = "openblas"
 KVXOPT_LAPACK_LIB = "openblas"
-KVXOPT_BLAS_LIB_DIR = "/usr/lib64/:/usr/lib/x86_64-linux-gnu/"
-KVXOPT_GLPK_LIB_DIR = "/usr/lib64/:/usr/lib/x86_64-linux-gnu/"
-KVXOPT_GSL_LIB_DIR = "/usr/lib64/:/usr/lib/x86_64-linux-gnu/"
-KVXOPT_FFTW_LIB_DIR = "/usr/lib64/:/usr/lib/x86_64-linux-gnu/"
-KVXOPT_OSQP_LIB_DIR = "/usr/local/lib/:/usr/local/lib64/"
-KVXOPT_OSQP_INC_DIR = "/usr/local/include/osqp/"
-KVXOPT_SUITESPARSE_LIB_DIR = "/usr/lib64/:/usr/lib/x86_64-linux-gnu/"
-KVXOPT_SUITESPARSE_INC_DIR = "/usr/include/suitesparse/"
+KVXOPT_BLAS_LIB_DIR = "/tmp/kvxopt-deps/lib"
+KVXOPT_GLPK_LIB_DIR = "/tmp/kvxopt-deps/lib"
+KVXOPT_GLPK_INC_DIR = "/tmp/kvxopt-deps/include"
+KVXOPT_GSL_LIB_DIR = "/tmp/kvxopt-deps/lib"
+KVXOPT_GSL_INC_DIR = "/tmp/kvxopt-deps/include"
+KVXOPT_FFTW_LIB_DIR = "/tmp/kvxopt-deps/lib"
+KVXOPT_FFTW_INC_DIR = "/tmp/kvxopt-deps/include"
+KVXOPT_OSQP_LIB_DIR = "/tmp/kvxopt-deps/lib"
+KVXOPT_OSQP_INC_DIR = "/tmp/kvxopt-deps/include/osqp"
+KVXOPT_SUITESPARSE_SRC_DIR = "./suitesparse"
+LD_LIBRARY_PATH = "/tmp/kvxopt-deps/lib:$LD_LIBRARY_PATH"
+# Directories with ccache under the names of the compilers (AlmaLinux and Alpine).
+PATH = "/usr/lib64/ccache:/usr/lib/ccache/bin:$PATH"
+
+[tool.cibuildwheel.macos.environment]
+MACOSX_DEPLOYMENT_TARGET = "11.0"
+PATH = "/opt/homebrew/opt/ccache/libexec:$PATH"
+KVXOPT_BUILD_GSL = "1"
+KVXOPT_BUILD_FFTW = "1"
+KVXOPT_BUILD_GLPK = "1"
+KVXOPT_BUILD_OSQP = "1"
+KVXOPT_BUILD_DSDP = "0"
+KVXOPT_BLAS_LIB = "openblas"
+KVXOPT_LAPACK_LIB = "openblas"
+KVXOPT_BLAS_LIB_DIR = "/tmp/kvxopt-deps/lib"
+KVXOPT_GLPK_LIB_DIR = "/tmp/kvxopt-deps/lib"
+KVXOPT_GLPK_INC_DIR = "/tmp/kvxopt-deps/include"
+KVXOPT_GSL_LIB_DIR = "/tmp/kvxopt-deps/lib"
+KVXOPT_GSL_INC_DIR = "/tmp/kvxopt-deps/include"
+KVXOPT_FFTW_LIB_DIR = "/tmp/kvxopt-deps/lib"
+KVXOPT_FFTW_INC_DIR = "/tmp/kvxopt-deps/include"
+KVXOPT_OSQP_LIB_DIR = "/tmp/kvxopt-deps/lib"
+KVXOPT_OSQP_INC_DIR = "/tmp/kvxopt-deps/include/osqp"
+KVXOPT_SUITESPARSE_SRC_DIR = "./suitesparse"
 
 [tool.pyrefly]
 project-includes = [
