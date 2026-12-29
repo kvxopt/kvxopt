@@ -82,8 +82,9 @@ case "$(uname -s)-$(uname -m)" in
 esac
 (
     cd "$src/openblas"
-    # The top-level make must be serial: libs and netlib write to the same archive.
-    make -s MAKE_NB_JOBS="$jobs" "${openblas[@]}" libs netlib shared
+    # shared has to be the only goal: libs and netlib write to the same archive, and
+    # OpenBLAS only builds them one after the other as prerequisites of shared.
+    make -s MAKE_NB_JOBS="$jobs" "${openblas[@]}" shared
     make -s "${openblas[@]}" PREFIX="$prefix" install
     # Only the shared library may be linked: all modules must share one BLAS.
     rm -f "$prefix"/lib/libopenblas*.a
