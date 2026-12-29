@@ -55,6 +55,7 @@ extern PyTypeObject spmatrix_tp ;
 
 PyTypeObject matrix_tp ;
 matrix * Matrix_New(int, int, int);
+int check_matrix_dims(int_t, int_t);
 matrix * Matrix_NewFromMatrix(matrix *, int);
 matrix * Matrix_NewFromSequence(PyObject *, int);
 matrix * Matrix_NewFromNumber(int , int , int , void *, int ) ;
@@ -138,6 +139,20 @@ void * convert_mtx_alloc(matrix *src, int id)
   return ptr;
 }
 
+
+/*
+  Checks that dimensions fit in the 'int' fields of a matrix. Must be called
+  before narrowing int_t dimensions to int; Matrix_New only sees the
+  truncated values.
+ */
+int check_matrix_dims(int_t nrows, int_t ncols)
+{
+  if (nrows > INT_MAX || ncols > INT_MAX) {
+    PyErr_SetString(PyExc_OverflowError, "matrix dimension exceeds INT_MAX");
+    return -1;
+  }
+  return 0;
+}
 
 /*
   Creates an unpopulated "empty" matrix. In API
@@ -250,7 +265,13 @@ matrix *Matrix_NewFromPyBuffer(PyObject *obj, int id, int *ndim)
   }
 
  *ndim = view->ndim;
- 
+
+ if (check_matrix_dims(view->shape[0], view->ndim == 2 ? view->shape[1] : 1)) {
+   PyBuffer_Release(view);
+   free(view);
+   return NULL;
+ }
+
  matrix *a = Matrix_New((int)view->shape[0], view->ndim == 2 ? (int)view->shape[1] : 1, id);
  if (!a) {
    PyBuffer_Release(view); 
@@ -371,6 +392,8 @@ matrix * Matrix_NewFromSequence(PyObject *x, int id)
 
   if (!len) { Py_DECREF(seq); return Matrix_New(0, 1, (id < 0 ? INT : id)); }
 
+  if (check_matrix_dims(len, 1)) { Py_DECREF(seq); return NULL; }
+
   matrix *L = Matrix_New(len,1,id);
   if (!L) { Py_DECREF(seq); return NULL; }
 
@@ -397,6 +420,8 @@ matrix * dense(spmatrix *self)
 {
   matrix *A;
   int_t j, k;
+
+  if (check_matrix_dims(SP_NROWS(self), SP_NCOLS(self))) return NULL;
 
   if (!(A = Matrix_New(SP_NROWS(self),SP_NCOLS(self),SP_ID(self))))
     return NULL;
@@ -546,6 +571,8 @@ matrix_new(PyTypeObject *type, PyObject *args, PyObject *kwds)
 
   if (nrows < 0 || ncols < 0)
     PY_ERR_TYPE("dimensions must be non-negative");
+
+  if (check_matrix_dims(nrows, ncols)) return NULL;
 
   if (tc && !(VALID_TC_MAT(tc))) PY_ERR_TYPE("tc must be 'i', 'd' or 'z'");
   int id = (tc ? TC2ID(tc) : -1);
@@ -1325,8 +1352,9 @@ matrix_set_size(matrix *self, PyObject *value, void *closure)
 
       PY_ERR_INT(PyExc_TypeError, "invalid size tuple");
 
-  int m = PyLong_AS_LONG(PyTuple_GET_ITEM(value, 0));
-  int n = PyLong_AS_LONG(PyTuple_GET_ITEM(value, 1));
+  int_t m = PyLong_AsSsize_t(PyTuple_GET_ITEM(value, 0));
+  int_t n = PyLong_AsSsize_t(PyTuple_GET_ITEM(value, 1));
+  if (PyErr_Occurred()) return -1;
 #else
   if (!PyInt_Check(PyTuple_GET_ITEM(value, 0)) ||
       !PyInt_Check(PyTuple_GET_ITEM(value, 1)))
@@ -1338,6 +1366,8 @@ matrix_set_size(matrix *self, PyObject *value, void *closure)
 
   if (m<0 || n<0)
     PY_ERR_INT(PyExc_TypeError, "dimensions must be non-negative");
+
+  if (check_matrix_dims(m, n)) return -1;
 
   if (self->ob_exports > 0)
     PY_ERR_INT(PyExc_BufferError, "cannot resize matrix with active buffer exports");

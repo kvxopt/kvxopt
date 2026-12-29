@@ -191,16 +191,16 @@ static PyObject* linsolve(PyObject *self, PyObject *args,
     Py_BEGIN_ALLOW_THREADS
     if (SP_ID(A) == DOUBLE) {
         if (trans == 'N')
-            KLUD(solve)(Symbolic, Numeric, n, nrhs, MAT_BUFD(B), &Common);
+            KLUD(solve)(Symbolic, Numeric, ldB, nrhs, MAT_BUFD(B) + oB, &Common);
         else
-            KLUD(tsolve)(Symbolic, Numeric, n, nrhs, MAT_BUFD(B), &Common);
+            KLUD(tsolve)(Symbolic, Numeric, ldB, nrhs, MAT_BUFD(B) + oB, &Common);
     }
     else {
         if (trans == 'N')
-            KLUZ(solve)(Symbolic, Numeric, n, nrhs, (double *) MAT_BUFZ(B),
+            KLUZ(solve)(Symbolic, Numeric, ldB, nrhs, (double *) (MAT_BUFZ(B) + oB),
                             &Common);
         else
-            KLUZ(tsolve)(Symbolic, Numeric, n, nrhs, (double *) MAT_BUFZ(B),
+            KLUZ(tsolve)(Symbolic, Numeric, ldB, nrhs, (double *) (MAT_BUFZ(B) + oB),
                          trans == 'C' ? 1 : 0, &Common);
     }
     Py_END_ALLOW_THREADS
@@ -655,21 +655,21 @@ static PyObject* solve(PyObject *self, PyObject *args, PyObject *kwrds)
         if (trans == 'N')
             KLUD(solve)(PyCapsule_GetPointer(Fs, descrdFs),
                         PyCapsule_GetPointer(F, descrdFn)
-                        , n, nrhs, MAT_BUFD(B), &Common);
+                        , ldB, nrhs, MAT_BUFD(B) + oB, &Common);
         else
             KLUD(tsolve)(PyCapsule_GetPointer(Fs, descrdFs),
                          PyCapsule_GetPointer(F, descrdFn)
-                         , n, nrhs, MAT_BUFD(B), &Common);
+                         , ldB, nrhs, MAT_BUFD(B) + oB, &Common);
     }
     else {
         if (trans == 'N')
             KLUZ(solve)(PyCapsule_GetPointer(Fs, descrzFs),
                         PyCapsule_GetPointer(F, descrzFn)
-                        , n, nrhs, (double *) MAT_BUFZ(B), &Common);
+                        , ldB, nrhs, (double *) (MAT_BUFZ(B) + oB), &Common);
         else
             KLUZ(tsolve)(PyCapsule_GetPointer(Fs, descrzFs),
                          PyCapsule_GetPointer(F, descrzFn)
-                         , n, nrhs, (double *) MAT_BUFZ(B),  trans == 'C' ? 1 : 0,
+                         , ldB, nrhs, (double *) (MAT_BUFZ(B) + oB),  trans == 'C' ? 1 : 0,
                          &Common);
     }
     Py_END_ALLOW_THREADS

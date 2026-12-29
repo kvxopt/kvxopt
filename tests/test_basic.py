@@ -129,10 +129,30 @@ class TestBasic(unittest.TestCase):
         c = a - b
         self.assertEqualLists(c.V, [0, 0, 0])
 
+    def test_dimensions_too_large(self):
+        """Dimensions that do not fit in an int raise instead of wrapping"""
+        import sys
+        from kvxopt import matrix, spmatrix
 
+        if sys.maxsize <= 2**32:
+            self.skipTest("requires 64-bit sizes")
 
+        for size in ((2**31, 1), (1, 2**31), (2**32 + 3, 1), (2**32, 2**32)):
+            with self.assertRaises(OverflowError):
+                matrix(0.0, size)
+            with self.assertRaises(OverflowError):
+                matrix([], size)
 
+        a = matrix(0.0, (3, 1))
+        with self.assertRaises(OverflowError):
+            a.size = (2**32 + 3, 1)
+        self.assertEqual(a.size, (3, 1))
 
+        s = spmatrix([], [], [], (2**32 + 3, 1))
+        with self.assertRaises(OverflowError):
+            matrix(s)
+        with self.assertRaises(OverflowError):
+            s * matrix(1.0, (1, 2))
 
 
 if __name__ == '__main__':

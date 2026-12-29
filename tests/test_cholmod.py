@@ -2,7 +2,7 @@
 Comprehensive tests for CHOLMOD sparse solver
 """
 import unittest
-from kvxopt import matrix, spmatrix, cholmod
+from kvxopt import matrix, spmatrix, cholmod, solvers
 
 
 class TestCHOLMOD(unittest.TestCase):
@@ -228,24 +228,52 @@ class TestCHOLMODEdgeCases(unittest.TestCase):
         # Singular matrix
         A = spmatrix([1.0, 1.0, 1.0, 1.0], [0, 1, 0, 1], [0, 0, 1, 1], (2, 2))
         
-        # May or may not raise error depending on CHOLMOD version
-        try:
-            Fs = cholmod.symbolic(A)
+        Fs = cholmod.symbolic(A)
+        with self.assertRaises(ArithmeticError):
             cholmod.numeric(A, Fs)
-        except (ArithmeticError, ValueError):
-            pass  # Expected
 
     def test_non_spd_matrix(self):
         """Test behavior with non-SPD matrix"""
         # Not positive definite (negative eigenvalue)
         A = spmatrix([1.0, 2.0, 2.0, 1.0], [0, 1, 0, 1], [0, 0, 1, 1], (2, 2))
         
-        # May or may not raise error depending on CHOLMOD version and settings
-        try:
-            Fs = cholmod.symbolic(A)
+        Fs = cholmod.symbolic(A)
+        with self.assertRaises(ArithmeticError):
             cholmod.numeric(A, Fs)
-        except (ArithmeticError, ValueError):
-            pass  # Expected
+
+    def test_numeric_failed_column(self):
+        """numeric reports the column where the factorization failed"""
+        for tc in ('d', 'z'):
+            A = spmatrix([1.0, -1.0, 3.0], range(3), range(3), tc=tc)
+            Fs = cholmod.symbolic(A)
+            with self.assertRaises(ArithmeticError) as caught:
+                cholmod.numeric(A, Fs)
+            self.assertEqual(caught.exception.args[0], 1)
+
+    def test_numeric_reuse_after_failure(self):
+        """A factor can be reused after a failed numeric factorization"""
+        bad = spmatrix([1.0, -1.0], range(2), range(2))
+        good = spmatrix([2.0, 4.0], range(2), range(2))
+        Fs = cholmod.symbolic(bad)
+        with self.assertRaises(ArithmeticError):
+            cholmod.numeric(bad, Fs)
+        cholmod.numeric(good, Fs)
+        x = matrix([2.0, 4.0])
+        cholmod.solve(Fs, x)
+        self.assertAlmostEqual(x[0], 1.0)
+        self.assertAlmostEqual(x[1], 1.0)
+
+    def test_chol2_singular_first_block(self):
+        """The chol2 KKT solver recovers when its first factor is singular"""
+        G = spmatrix([-1.0, -1.0], [0, 1], [0, 1], (2, 3))
+        A = spmatrix(1.0, [0, 0, 0, 1], [0, 1, 2, 2], (2, 3))
+        c, h, b = matrix([1.0, 2.0, 0.0]), matrix([0.0, 0.0]), matrix([1.0, 0.25])
+        for kkt in ('chol', 'chol2', 'ldl'):
+            sol = solvers.conelp(c, G, h, A=A, b=b, kktsolver=kkt,
+                                 options={'show_progress': False})
+            self.assertEqual(sol['status'], 'optimal')
+            for u, v in zip(sol['x'], [0.75, 0.0, 0.25]):
+                self.assertAlmostEqual(u, v, 5)
 
     def test_empty_matrix(self):
         """Test with empty matrix"""

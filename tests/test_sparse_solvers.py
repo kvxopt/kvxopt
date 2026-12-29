@@ -323,6 +323,60 @@ class TestKLU(SparseSolver):
         self.assertAlmostEqual(det1, det2)
 
 
+class TestStridedRHS(unittest.TestCase):
+    """linsolve and solve must honor nrhs, ldB and offsetB."""
+
+    def check(self, module, solve):
+        from kvxopt import matrix, spmatrix
+
+        for tc, scale in (('d', 1.0), ('z', 1.0 + 1.0j)):
+            A = spmatrix([4.0, 1.0, 2.0, 5.0, 3.0], [0, 1, 0, 1, 2],
+                         [0, 0, 1, 1, 2], (3, 3), tc) * scale
+            for trans in 'NTC':
+                op = {'N': A, 'T': A.trans(), 'C': A.ctrans()}[trans]
+                n, nrhs, ldB, offsetB = 3, 2, 5, 4
+                X = matrix([1.0, 2.0, 3.0, -4.0, 5.0, 6.0], (n, nrhs), tc)
+                R = op * X
+                B = matrix(99.0, (offsetB + nrhs * ldB, 1), tc)
+                expected = +B
+                for j in range(nrhs):
+                    for i in range(n):
+                        k = offsetB + j * ldB + i
+                        B[k], expected[k] = R[i, j], X[i, j]
+                solve(module, A, B, trans=trans, nrhs=nrhs, ldB=ldB,
+                      offsetB=offsetB)
+                for u, v in zip(B, expected):
+                    self.assertAlmostEqual(u, v, 10)
+
+                # The default ldB is the number of rows of B.
+                B = matrix(99.0, (ldB, nrhs), tc)
+                expected = +B
+                B[:n, :], expected[:n, :] = R, X
+                solve(module, A, B, trans=trans)
+                for u, v in zip(B, expected):
+                    self.assertAlmostEqual(u, v, 10)
+
+    def test_linsolve(self):
+        from kvxopt import klu, umfpack
+
+        for module in (klu, umfpack):
+            with self.subTest(module=module.__name__):
+                self.check(module, lambda m, A, B, **kw: m.linsolve(A, B, **kw))
+
+    def test_solve(self):
+        from kvxopt import klu, umfpack
+
+        def klu_solve(m, A, B, **kw):
+            Fs = m.symbolic(A)
+            m.solve(A, Fs, m.numeric(A, Fs), B, **kw)
+
+        def umfpack_solve(m, A, B, **kw):
+            m.solve(A, m.numeric(A, m.symbolic(A)), B, **kw)
+
+        self.check(klu, klu_solve)
+        self.check(umfpack, umfpack_solve)
+
+
 
 if __name__ == '__main__':
     unittest.main()

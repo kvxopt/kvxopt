@@ -378,9 +378,10 @@ static PyObject* numeric(PyObject *self, PyObject *args)
     Lc = (cholmod_factor *) PyCapsule_GetPointer(F, descr);
 
     if (!(Ac = pack(A, uplo))) return PyErr_NoMemory();
-    status = Common.status;
     Py_BEGIN_ALLOW_THREADS
     CHOL(factorize) (Ac, Lc, &Common);
+    /* Save the status before free_sparse and finish can reset it. */
+    status = Common.status;
     CHOL(free_sparse)(&Ac, &Common);
     CHOL(finish)(&Common);
     Py_END_ALLOW_THREADS
