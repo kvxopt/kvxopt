@@ -17,7 +17,8 @@ rm -rf "$out"
 collect() {
     local component=$1 archive="$sources/$2" root members pattern matches path
     shift 2
-    members=$(tar -tzf "$archive")
+    # Redirected, because tar on Windows reads the C: in a file name as a host.
+    members=$(tar -tzf - < "$archive")
     root=${members%%/*}
     mkdir -p "$out/$component"
     for pattern in "$@"; do
@@ -27,7 +28,7 @@ collect() {
         }
         while IFS= read -r path; do
             local name=${path#"$root"/}
-            tar -xzOf "$archive" "$path" > "$out/$component/${name//\//_}"
+            tar -xzOf - "$path" < "$archive" > "$out/$component/${name//\//_}"
         done <<< "$matches"
     done
 }

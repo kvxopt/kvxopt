@@ -23,7 +23,7 @@ echo SuiteSparse version: %SUITESPARSE_VERSION%
 echo OSQP version: %OSQP_VERSION%
 
 @echo on
-call .ci\scripts\build_windows.bat
+call .ci\scripts\build_windows.bat || exit /b 1
 
 @echo off
 
