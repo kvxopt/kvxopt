@@ -23,7 +23,6 @@ case $platform in
     bash .ci/scripts/build_linux.sh
     ;;
   macos)
-    source .ci/config/macos.env
     bash .ci/scripts/build_macos.sh
     ;;
   *)

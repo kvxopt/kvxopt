@@ -36,6 +36,14 @@ Build status
 | Wheels (Windows) | [![Build wheels (Windows)](https://github.com/kvxopt/kvxopt/actions/workflows/build_wheels_windows.yml/badge.svg?branch=master)](https://github.com/kvxopt/kvxopt/actions/workflows/build_wheels_windows.yml) | [![Build wheels (Windows)](https://github.com/kvxopt/kvxopt/actions/workflows/build_wheels_windows.yml/badge.svg?branch=dev)](https://github.com/kvxopt/kvxopt/actions/workflows/build_wheels_windows.yml) |
 | Codecov | [![codecov](https://codecov.io/gh/kvxopt/kvxopt/branch/master/graph/badge.svg)](https://codecov.io/gh/kvxopt/kvxopt) | [![codecov](https://codecov.io/gh/kvxopt/kvxopt/branch/dev/graph/badge.svg)](https://codecov.io/gh/kvxopt/kvxopt) |
 
+Licenses
+--------
+
+KVXOPT is distributed under the GNU General Public License, version 3 or later. The
+wheels also contain third-party libraries under their own licenses:
+[licenses/THIRD_PARTY.md](licenses/THIRD_PARTY.md) lists them and says where to get
+their source code.
+
 Type checking
 -------------
 

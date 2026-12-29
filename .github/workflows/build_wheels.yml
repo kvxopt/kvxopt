@@ -6,7 +6,7 @@ on:
     tags:
       - "*"
   pull_request:
-    branches: [ master ]
+    branches: [ master, dev ]
   release:
     types: [ published ]
 
@@ -77,6 +77,14 @@ jobs:
     permissions:
       contents: write
     steps:
+      - name: Checkout kvxopt source
+        uses: actions/checkout@v4
+
+      # The GPL and LGPL libraries in the wheels require that their source is
+      # offered next to the binaries: licenses/THIRD_PARTY.md points here.
+      - name: Download sources of the bundled libraries
+        run: bash .ci/scripts/download_sources.sh dist all
+
       - name: Download all artifacts
         uses: actions/download-artifact@v4
         with:
