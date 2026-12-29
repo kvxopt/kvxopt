@@ -78,7 +78,7 @@ KVXOPT_FFTW_LIB_DIR = "/tmp/kvxopt-deps/lib"
 KVXOPT_FFTW_INC_DIR = "/tmp/kvxopt-deps/include"
 KVXOPT_OSQP_LIB_DIR = "/tmp/kvxopt-deps/lib"
 KVXOPT_OSQP_INC_DIR = "/tmp/kvxopt-deps/include/osqp"
-KVXOPT_SUITESPARSE_SRC_DIR = "/tmp/kvxopt-deps/src/suitesparse"
+KVXOPT_SUITESPARSE_SRC_DIR = "./suitesparse"
 LD_LIBRARY_PATH = "/tmp/kvxopt-deps/lib:$LD_LIBRARY_PATH"
 
 [tool.cibuildwheel.macos.environment]
@@ -99,7 +99,7 @@ KVXOPT_FFTW_LIB_DIR = "/tmp/kvxopt-deps/lib"
 KVXOPT_FFTW_INC_DIR = "/tmp/kvxopt-deps/include"
 KVXOPT_OSQP_LIB_DIR = "/tmp/kvxopt-deps/lib"
 KVXOPT_OSQP_INC_DIR = "/tmp/kvxopt-deps/include/osqp"
-KVXOPT_SUITESPARSE_SRC_DIR = "/tmp/kvxopt-deps/src/suitesparse"
+KVXOPT_SUITESPARSE_SRC_DIR = "./suitesparse"
 
 [tool.pyrefly]
 project-includes = [

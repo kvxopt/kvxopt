@@ -32,12 +32,16 @@ autotools() {
 }
 
 unpack openblas "$OPENBLAS_VERSION"
-unpack suitesparse "$SUITESPARSE_VERSION"
 unpack osqp "$OSQP_VERSION"
 unpack qdldl "$QDLDL_VERSION"
 unpack glpk "$GLPK_VERSION"
 unpack gsl "$GSL_VERSION"
 unpack fftw "$FFTW_VERSION"
+
+# setuptools only accepts source paths relative to setup.py.
+rm -rf suitesparse
+mkdir suitesparse
+tar -xzf "$sources/suitesparse-$SUITESPARSE_VERSION.tar.gz" -C suitesparse --strip-components=1
 
 # NOFORTRAN selects the C translation of LAPACK, so the wheels do not need
 # libgfortran and libquadmath.
