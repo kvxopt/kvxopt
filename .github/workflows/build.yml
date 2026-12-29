@@ -114,3 +114,58 @@ jobs:
           token: ${{ secrets.CODECOV_TOKEN }}
           slug: kvxopt/kvxopt
           verbose: true
+
+  sanitizers:
+    name: AddressSanitizer and UBSan
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+        KVXOPT_BUILD_GSL: 1
+        KVXOPT_BUILD_FFTW: 1
+        KVXOPT_BUILD_GLPK: 1
+        KVXOPT_BUILD_DSDP: 1
+        KVXOPT_BUILD_OSQP: 1
+        KVXOPT_OSQP_LIB_DIR: /usr/local/lib
+        KVXOPT_OSQP_INC_DIR: /usr/local/include/osqp
+        LD_LIBRARY_PATH: /usr/local/lib
+
+    steps:
+      - uses: actions/checkout@v4
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install setuptools setuptools_scm wheel pytest numpy
+          sudo apt-get update
+          sudo apt-get install libopenblas-dev libfftw3-dev libglpk-dev libdsdp-dev libgsl-dev libsuitesparse-dev
+
+      - name: Get OSQP source and compile library
+        run: |
+          source .ci/config/versions.env
+          git clone --depth 1 --branch v${OSQP_VERSION} https://github.com/osqp/osqp.git
+          cmake -S osqp -B osqp/build -DCMAKE_INSTALL_PREFIX=/usr/local
+          sudo cmake --build osqp/build --target install
+
+      - name: Build
+        env:
+          CFLAGS: -g -O1 -fno-omit-frame-pointer -fsanitize=address,undefined -fno-sanitize-recover=undefined
+          LDFLAGS: -fsanitize=address,undefined
+        run: |
+          python setup.py build --build-lib build/sanitizers
+
+      - name: Test
+        env:
+          # The interpreter is not instrumented, so the runtimes are preloaded.
+          # It also keeps some memory until exit, which LeakSanitizer reports.
+          ASAN_OPTIONS: detect_leaks=0
+          UBSAN_OPTIONS: print_stacktrace=1
+          OPENBLAS_NUM_THREADS: 2
+          PYTHONPATH: build/sanitizers
+        run: |
+          # -s shows the sanitizer report if the interpreter aborts
+          LD_PRELOAD="$(gcc -print-file-name=libasan.so) $(gcc -print-file-name=libubsan.so)" \
+            python -m pytest -s tests/
