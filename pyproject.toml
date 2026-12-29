@@ -80,9 +80,12 @@ KVXOPT_OSQP_LIB_DIR = "/tmp/kvxopt-deps/lib"
 KVXOPT_OSQP_INC_DIR = "/tmp/kvxopt-deps/include/osqp"
 KVXOPT_SUITESPARSE_SRC_DIR = "./suitesparse"
 LD_LIBRARY_PATH = "/tmp/kvxopt-deps/lib:$LD_LIBRARY_PATH"
+# Directories with ccache under the names of the compilers (AlmaLinux and Alpine).
+PATH = "/usr/lib64/ccache:/usr/lib/ccache/bin:$PATH"
 
 [tool.cibuildwheel.macos.environment]
 MACOSX_DEPLOYMENT_TARGET = "11.0"
+PATH = "/opt/homebrew/opt/ccache/libexec:$PATH"
 KVXOPT_BUILD_GSL = "1"
 KVXOPT_BUILD_FFTW = "1"
 KVXOPT_BUILD_GLPK = "1"

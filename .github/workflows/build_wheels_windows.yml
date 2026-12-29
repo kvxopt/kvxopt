@@ -17,6 +17,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
+        # Two jobs with half of the Python versions each.
+        python: [ "cp311-* cp312-* cp313-*", "cp314-* cp314t-* cp315-* cp315t-*" ]
         include:
           - os: windows-latest
             platform: windows
@@ -64,7 +66,7 @@ jobs:
         env:
           CIBW_ARCHS_WINDOWS: ${{ matrix.arch }}
           # GIL-enabled cp311–cp315 and free-threaded cp314t/cp315t.
-          CIBW_BUILD: "cp311-* cp312-* cp313-* cp314-* cp314t-* cp315-* cp315t-*"
+          CIBW_BUILD: ${{ matrix.python }}
           SETUPTOOLS_SCM_PRETEND_VERSION: ${{ inputs.scm_version }}
 
           CIBW_ENVIRONMENT_WINDOWS: >
@@ -100,6 +102,6 @@ jobs:
 
       - uses: actions/upload-artifact@v4
         with:
-          name: cibw-wheels-${{ matrix.os }}-${{ matrix.arch }}
+          name: cibw-wheels-${{ matrix.os }}-${{ matrix.arch }}-${{ strategy.job-index }}
           path: ./wheelhouse/*.whl
           retention-days: 7

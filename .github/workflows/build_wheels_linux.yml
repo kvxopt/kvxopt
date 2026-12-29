@@ -12,18 +12,19 @@ on:
 
 jobs:
   build_wheels:
-    name: Build on ${{ matrix.os }} (${{ matrix.arch }})
+    name: Build ${{ matrix.libc }} (${{ matrix.arch }})
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
       matrix:
+        libc: [ manylinux, musllinux ]
+        arch: [ x86_64, aarch64 ]
         include:
-          - os: ubuntu-latest
-            platform: linux
-            arch: x86_64
-          - os: ubuntu-24.04-arm
-            platform: linux
-            arch: aarch64
+          - platform: linux
+          - arch: x86_64
+            os: ubuntu-latest
+          - arch: aarch64
+            os: ubuntu-24.04-arm
 
     steps:
       - name: Checkout kvxopt source
@@ -64,21 +65,32 @@ jobs:
         run: |
           echo "Building from commit: $(git rev-parse HEAD)"
 
+      # Building the libraries takes most of the job. Releases always build them.
+      - name: Cache bundled libraries
+        if: ${{ github.event_name != 'release' && github.ref_type != 'tag' }}
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/kvxopt-deps
+          key: deps-${{ matrix.libc }}-${{ matrix.arch }}-${{ hashFiles('.ci/config/versions.env', '.ci/library_builders/build_unix.sh', '.ci/scripts/build_linux.sh', '.github/workflows/build_wheels_linux.yml') }}
+
       - name: Build wheels
         uses: pypa/cibuildwheel@v4.4.0
         env:
           CIBW_ARCHS_LINUX: ${{ matrix.arch }}
           # GIL-enabled cp311–cp315 and free-threaded cp314t/cp315t.
           CIBW_BUILD: "cp311-* cp312-* cp313-* cp314-* cp314t-* cp315-* cp315t-*"
+          CIBW_SKIP: ${{ matrix.libc == 'manylinux' && '*-musllinux_*' || '*-manylinux_*' }}
           SETUPTOOLS_SCM_PRETEND_VERSION: ${{ inputs.scm_version }}
 
+          # cibuildwheel mounts the file system of the runner at /host.
+          KVXOPT_DEPS_ARCHIVE: /host${{ runner.temp }}/kvxopt-deps/deps.tar.gz
           CIBW_ENVIRONMENT_PASS_LINUX:
-            SETUPTOOLS_SCM_PRETEND_VERSION
+            SETUPTOOLS_SCM_PRETEND_VERSION KVXOPT_DEPS_ARCHIVE
 
           CIBW_BEFORE_ALL: bash .ci/scripts/install_dependencies.sh ${{ matrix.platform }} ${{ matrix.arch }}
 
       - uses: actions/upload-artifact@v4
         with:
-          name: cibw-wheels-${{ matrix.os }}-${{ matrix.arch }}
+          name: cibw-wheels-${{ matrix.libc }}-${{ matrix.arch }}
           path: ./wheelhouse/*.whl
           retention-days: 7
