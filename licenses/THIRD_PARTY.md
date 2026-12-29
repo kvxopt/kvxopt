@@ -21,8 +21,18 @@ folder of `kvxopt-<version>.dist-info`.
 | OSQP | Apache-2.0 | Includes QDLDL (Apache-2.0) and AMD (BSD-3-Clause) |
 
 The OpenBLAS binary in the Windows wheels is the official build of the OpenBLAS
-project. It is statically linked with the GCC runtime libraries, under the
-[GCC Runtime Library Exception](https://www.gnu.org/licenses/gcc-exception-3.1.html).
+project, made with GCC 9.3.0 for MinGW-w64. These runtime libraries are statically
+linked into it, and their license texts are in `licenses/openblas-windows-runtime`:
+
+| Library | License |
+| --- | --- |
+| libgcc, libgfortran | GPL-3.0-or-later with the GCC Runtime Library Exception |
+| libquadmath | LGPL-2.0-or-later |
+| winpthreads | MIT and BSD-3-Clause |
+| MinGW-w64 runtime | Permissive, several notices |
+
+Their source code is in the [GCC](https://gcc.gnu.org/) 9.3.0 and
+[MinGW-w64](https://www.mingw-w64.org/) releases.
 
 ## Source code
 

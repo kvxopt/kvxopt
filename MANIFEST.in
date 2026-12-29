@@ -1,6 +1,6 @@
 include README.md
 include LICENSE
-include licenses/THIRD_PARTY.md
+recursive-include licenses *
 include INSTALL
 include src/python/_version.py
 recursive-include doc *
