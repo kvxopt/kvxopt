@@ -37,6 +37,25 @@ class TestMOSEK(unittest.TestCase):
         dims = {'l': 2, 'q': [4, 4], 's': [3]}
         self.assertAlmostEqualLists(list(solvers.conelp(c, G, h, dims)['x']),list(msk.conelp(c, G, h, dims)[1]))
 
+    def test_conelp_lower_triangle(self):
+        from kvxopt import matrix, msk, solvers
+        # minimize x  subject to  [x 1 0; 1 x 2; 0 2 x] >= 0
+        # Only the lower triangle is defined, by columns.
+        c = matrix([1.])
+        G = matrix([-1., 0., 0.,  5., -1., 0.,  6., 7., -1.])
+        h = matrix([0., 1., 0.,  -8., 0., 2.,  9., 3., 0.])
+        dims = {'l': 0, 'q': [], 's': [3]}
+        sol = solvers.conelp(c, G, h, dims)
+        status, x, z = msk.conelp(c, G, h, dims)
+        self.assertIs(status, msk.mosek.solsta.optimal)
+        self.assertAlmostEqual(x[0], 5.0**0.5, 3)
+        self.assertAlmostEqual(sol['x'][0], x[0], 3)
+        # z is returned with both triangles
+        for i in range(3):
+            for j in range(i + 1):
+                self.assertAlmostEqual(sol['z'][i + 3*j], z[i + 3*j], 3)
+                self.assertAlmostEqual(z[i + 3*j], z[j + 3*i], 6)
+
     def test_lp(self):
         from kvxopt import matrix, msk, solvers
         c = matrix([-4., -5.])
