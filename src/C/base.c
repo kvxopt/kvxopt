@@ -98,7 +98,11 @@ void (*write_num[])(void *, int, void *, int) = {
     write_inum, write_dnum, write_znum };
 
 static PyObject * inum2PyObject(void *src, int i) {
+#if PY_MAJOR_VERSION >= 3
+  return PyLong_FromSsize_t(((int_t *)src)[i]);
+#else
   return Py_BuildValue("l", ((int_t *)src)[i]);
+#endif
 }
 
 static PyObject * dnum2PyObject(void *src, int i) {
@@ -1436,7 +1440,7 @@ static PyObject * elem_max(PyObject *A, PyObject *B)
   if ((a_is_number && b_is_number) &&
       (!X_Matrix_Check(A) && !X_Matrix_Check(B))) {
     if (id == INT)
-      return Py_BuildValue("i", MAX(a.i, b.i) );
+      return Py_BuildValue("n", MAX(a.i, b.i) );
     else
       return Py_BuildValue("d", MAX(a.d, b.d) );
   }
@@ -1613,7 +1617,7 @@ static PyObject * elem_min(PyObject *A, PyObject *B)
   if ((a_is_number && b_is_number) &&
       (!X_Matrix_Check(A) && !X_Matrix_Check(B))) {
     if (id == INT)
-      return Py_BuildValue("i", MIN(a.i, b.i) );
+      return Py_BuildValue("n", MIN(a.i, b.i) );
     else
       return Py_BuildValue("d", MIN(a.d, b.d) );
   }
@@ -1788,7 +1792,7 @@ static PyObject * elem_mul(PyObject *A, PyObject *B)
       (!X_Matrix_Check(A) && !X_Matrix_Check(B))) {
     if (!X_Matrix_Check(A) && !X_Matrix_Check(B)) {
       if (id == INT)
-        return Py_BuildValue("i", a.i*b.i );
+        return Py_BuildValue("n", a.i*b.i );
       else if (id == DOUBLE)
         return Py_BuildValue("d", a.d*b.d );
       else {

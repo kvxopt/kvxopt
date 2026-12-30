@@ -273,6 +273,14 @@ class TestConstructors(Base):
             matrix(10**400, tc='d')
         self.assertEqual(matrix(2**70, tc='d')[0], 2.0**70)
 
+    def test_64_bit_integers(self):
+        """Windows returned the low 32 bits, and mul, max and min always did"""
+        x = matrix([2**40, -2**40])
+        self.assertEqual((x[0], x[0, 0], list(x)), (2**40, 2**40, [2**40, -2**40]))
+        self.assertEqual(mul(2**40, 3), 3 * 2**40)
+        self.assertEqual(max(2**40, 3), 2**40)
+        self.assertEqual(min(-2**40, 3), -2**40)
+
     def test_bytes_are_refused(self):
         for x in (b'ab', bytearray(b'ab')):
             with self.assertRaises(TypeError):

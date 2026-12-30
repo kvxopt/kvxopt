@@ -3732,7 +3732,7 @@ spmatrix_ass_subscr(spmatrix* self, PyObject* args, PyObject* value)
       PY_ERR_INT(PyExc_IndexError, "incompatible sizes in assignment");
 
 #if PY_MAJOR_VERSION >= 3
-    i = PyLong_AsLong(args);
+    i = PyLong_AsSsize_t(args);
 #else
     i = PyInt_AsLong(args);
 #endif
