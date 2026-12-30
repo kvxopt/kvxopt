@@ -4610,10 +4610,10 @@ def qp(P, q, G = None, h = None, A = None, b = None, solver = None,
             if isinstance(A, matrix):
                 A = sparse(A)
 
-            # OSQP read the upper triangular
-            # P = P.T
+            # osqp.qp() reads the upper triangular part of its argument P, and
+            # only the lower triangular part of P is referenced here.
             opts = options.get('osqp',None)
-            solsta, x, z, y = osqp.qp(q, G, h, A, b, P, options=opts)
+            solsta, x, z, y = osqp.qp(q, G, h, A, b, P.T, options=opts)
         
         elif solver == 'gurobi':
             try:
