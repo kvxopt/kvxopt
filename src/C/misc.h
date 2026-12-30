@@ -61,6 +61,11 @@ typedef union {
 #define X_NCOLS(O) (Matrix_Check(O) ? MAT_NCOLS(O) : SP_NCOLS(O))
 #define X_Matrix_Check(O) (Matrix_Check(O) || SpMatrix_Check(O))
 
+/* SciPy is optional, so its sparse matrices are recognized by this method */
+#define IS_SCIPY_SPARSE(O) \
+    (!PY_NUMBER(O) && !X_Matrix_Check(O) && !PyList_Check(O) && \
+        PyObject_HasAttrString(O, "tocoo"))
+
 #define TypeCheck_Capsule(O,str,errstr) { \
     if (!PyCapsule_CheckExact(O)) PY_ERR(PyExc_TypeError, errstr); \
     const char *descr = PyCapsule_GetName(O);  \

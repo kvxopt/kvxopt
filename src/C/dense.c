@@ -45,9 +45,9 @@ extern const int  E_SIZE[];
 extern const char TC_CHAR[][2];
 extern number One[3], MinusOne[3], Zero[3];
 #ifdef _WIN64
-static char FMT_STR[][5] = {"q","d","Zd","i","l"};
+static char FMT_STR[][5] = {"q","d","Zd"};
 #else
-static char FMT_STR[][4] = {"l","d","Zd","i"};
+static char FMT_STR[][4] = {"l","d","Zd"};
 #endif
 
 extern PyObject *base_mod;
@@ -63,6 +63,9 @@ matrix * Matrix_NewFromPyBuffer(PyObject *, int, int *);
 matrix * dense(spmatrix *);
 matrix * dense_concat(PyObject *, int);
 matrix * create_indexlist(int_t, PyObject *);
+PyObject * convert_blocks(PyObject *);
+PyObject * scalar_to_number(PyObject *);
+spmatrix * SpMatrix_NewFromSciPy(PyObject *, int);
 static PyNumberMethods matrix_as_number ;
 static PyObject * matrix_iter(matrix *) ;
 
@@ -154,6 +157,17 @@ int check_matrix_dims(int_t nrows, int_t ncols)
   return 0;
 }
 
+/* Sets the dimensions, and the shape and strides of the exported buffer. */
+static void set_matrix_dims(matrix *a, int nrows, int ncols)
+{
+  a->nrows = nrows;
+  a->ncols = ncols;
+  a->shape[0] = nrows;
+  a->shape[1] = ncols;
+  a->strides[0] = E_SIZE[a->id];
+  a->strides[1] = (int_t)nrows * E_SIZE[a->id];
+}
+
 /*
   Creates an unpopulated "empty" matrix. In API
  */
@@ -173,13 +187,10 @@ matrix * Matrix_New(int nrows, int ncols, int id)
     return NULL;
   }
 
-  a->id = id; a->nrows = nrows; a->ncols = ncols;
+  a->id = id;
+  set_matrix_dims(a, nrows, ncols);
   /* Python 3.14 buffer protocol compatibility: init for memoryview support */
   a->ob_exports = 0;
-  a->shape[0] = nrows;
-  a->shape[1] = ncols;
-  a->strides[0] = E_SIZE[a->id];
-  a->strides[1] = nrows * E_SIZE[a->id];
   if ((a->buffer = calloc(nrows*ncols,E_SIZE[id])))
     return a;
   else if (nrows*ncols == 0) 
@@ -215,140 +226,328 @@ matrix *Matrix_NewFromMatrix(matrix *src, int id)
 }
 
 /*
+  Returns a one-character code for a buffer format in native byte order:
+  the format itself for real types, 'F' and 'D' for single and double
+  complex, and 0 if the format is not supported.
+ */
+static char buffer_code(const Py_buffer *view)
+{
+  const char *fmt = view->format ? view->format : "B";
+  size_t size;
+  char code;
+
+  if (*fmt == '@') fmt++;
+  if (!strcmp(fmt, "Zf")) code = 'F';
+  else if (!strcmp(fmt, "Zd")) code = 'D';
+  else if (fmt[0] && !fmt[1]) code = fmt[0];
+  else return 0;
+
+  switch (code) {
+  case '?': case 'b': case 'B': size = 1; break;
+  case 'h': case 'H': size = sizeof(short); break;
+  case 'i': case 'I': size = sizeof(int); break;
+  case 'l': case 'L': size = sizeof(long); break;
+  case 'q': case 'Q': size = sizeof(long long); break;
+  case 'n': case 'N': size = sizeof(Py_ssize_t); break;
+  case 'e': size = 2; break;
+  case 'f': size = sizeof(float); break;
+  case 'd': size = sizeof(double); break;
+  case 'F': size = 2*sizeof(float); break;
+  case 'D': size = 2*sizeof(double); break;
+  default: return 0;
+  }
+  /* 'F' and 'D' are not buffer formats by themselves */
+  if ((code == 'F' || code == 'D') && *fmt != 'Z') return 0;
+
+  return (size_t)view->itemsize == size ? code : 0;
+}
+
+/* The smallest matrix type that holds the elements of a buffer. */
+static int buffer_code_id(char code)
+{
+  switch (code) {
+  case 'e': case 'f': case 'd': return DOUBLE;
+  case 'F': case 'D': return COMPLEX;
+  default: return INT;
+  }
+}
+
+/*
+  Reads one buffer element as a number of type 'id', which must be at least
+  buffer_code_id(code). The element does not need to be aligned.
+ */
+static int read_buffer_item(const char *src, char code, int id, number *dest)
+{
+  long long i = 0;
+  double re = 0.0, im = 0.0;
+
+#define READ_AS(type, var) \
+  { type item; memcpy(&item, src, sizeof(type)); var = item; }
+
+  switch (code) {
+  case '?': i = (*src != 0); break;
+  case 'b': READ_AS(signed char, i); break;
+  case 'B': READ_AS(unsigned char, i); break;
+  case 'h': READ_AS(short, i); break;
+  case 'H': READ_AS(unsigned short, i); break;
+  case 'i': READ_AS(int, i); break;
+  case 'I': READ_AS(unsigned int, i); break;
+  case 'l': READ_AS(long, i); break;
+  case 'q': READ_AS(long long, i); break;
+  case 'n': READ_AS(Py_ssize_t, i); break;
+  case 'L': case 'Q': case 'N': {
+    unsigned long long u;
+    if (code == 'L') READ_AS(unsigned long, u)
+    else if (code == 'Q') READ_AS(unsigned long long, u)
+    else READ_AS(size_t, u)
+
+    if (id == INT && u > (unsigned long long)PY_SSIZE_T_MAX)
+      PY_ERR_INT(PyExc_OverflowError, "integer too large for matrix type 'i'");
+    i = (long long)u;
+    re = (double)u;
+    break;
+  }
+  case 'e':
+    re = PyFloat_Unpack2(src, PY_LITTLE_ENDIAN);
+    if (re == -1.0 && PyErr_Occurred()) return -1;
+    break;
+  case 'f': READ_AS(float, re); break;
+  case 'd': READ_AS(double, re); break;
+  case 'F':
+    READ_AS(float, re);
+    src += sizeof(float);
+    READ_AS(float, im);
+    break;
+  case 'D':
+    READ_AS(double, re);
+    src += sizeof(double);
+    READ_AS(double, im);
+    break;
+  }
+#undef READ_AS
+
+  if (id == INT) { dest->i = (int_t)i; return 0; }
+
+  if (buffer_code_id(code) == INT && code != 'L' && code != 'Q' && code != 'N')
+    re = (double)i;
+
+  if (id == DOUBLE) dest->d = re;
+  else {
+    /* a complex number is stored as its real and imaginary parts */
+    double z[2] = { re, im };
+    memcpy(&dest->z, z, sizeof(z));
+  }
+  return 0;
+}
+
+/*
   Creates a matrix from buffer interface.
  */
-matrix *Matrix_NewFromPyBuffer(PyObject *obj, int id, int *ndim) 
+matrix *Matrix_NewFromPyBuffer(PyObject *obj, int id, int *ndim)
 {
-  /* flags: buffer must provide format and stride information */
-  int flags = PyBUF_FORMAT | PyBUF_STRIDES;  
+  Py_buffer view;
+  matrix *a = NULL;
 
-  Py_buffer *view = (Py_buffer *)malloc(sizeof(Py_buffer));
-  if (!view) {
-    PyErr_NoMemory();
-    return NULL;
-  }
-  if (PyObject_GetBuffer(obj, view, flags)) {
-    free(view);
-    PY_ERR_TYPE("buffer not supported"); 
-  }
-
-  if (view->ndim != 1 && view->ndim != 2) {
-    PyBuffer_Release(view);
-    free(view);
-    PY_ERR_TYPE("imported array must have 1 or 2 dimensions");
-  }
-
-  /* check buffer format */
-#ifdef _WIN64
-  int int_to_int_t = !strcmp(view->format, FMT_STR[3]) || !strcmp(view->format, FMT_STR[4]);  
-#else
-  int int_to_int_t = !strcmp(view->format, FMT_STR[3]);  
-#endif
-  int src_id;
-  if (!strcmp(view->format, FMT_STR[0]) || int_to_int_t)
-    src_id = INT;  
-  else if (!strcmp(view->format, FMT_STR[1]))
-    src_id = DOUBLE;
-  else if (!strcmp(view->format, FMT_STR[2]))
-    src_id = COMPLEX;
-  else {
-    PyBuffer_Release(view); 
-    free(view);
+  /* text is not a list of numbers */
+  if (PyBytes_Check(obj) || PyByteArray_Check(obj))
     PY_ERR_TYPE("buffer format not supported");
+
+  /* flags: buffer must provide format and stride information */
+  if (PyObject_GetBuffer(obj, &view, PyBUF_FORMAT | PyBUF_STRIDES))
+    PY_ERR_TYPE("buffer not supported");
+
+  if (view.ndim != 1 && view.ndim != 2) {
+    PyErr_SetString(PyExc_TypeError,
+        "imported array must have 1 or 2 dimensions");
+    goto done;
   }
 
-  if (id == -1) id = src_id;
-  if ((src_id > id) || (view->itemsize != E_SIZE[src_id] && !int_to_int_t)) {
-    PyBuffer_Release(view);
-    free(view);
-    PY_ERR_TYPE("invalid array type");
+  char code = buffer_code(&view);
+  if (!code) {
+    PyErr_SetString(PyExc_TypeError, "buffer format not supported");
+    goto done;
   }
 
- *ndim = view->ndim;
+  if (id == -1) id = buffer_code_id(code);
+  if (buffer_code_id(code) > id) {
+    PyErr_SetString(PyExc_TypeError, "invalid array type");
+    goto done;
+  }
 
- if (check_matrix_dims(view->shape[0], view->ndim == 2 ? view->shape[1] : 1)) {
-   PyBuffer_Release(view);
-   free(view);
-   return NULL;
- }
+  *ndim = view.ndim;
 
- matrix *a = Matrix_New((int)view->shape[0], view->ndim == 2 ? (int)view->shape[1] : 1, id);
- if (!a) {
-   PyBuffer_Release(view); 
-   free(view);
-   return NULL;
- }
+  int_t nrows = view.shape[0], ncols = view.ndim == 2 ? view.shape[1] : 1;
+  int_t stride0 = view.strides[0];
+  int_t stride1 = view.ndim == 2 ? view.strides[1] : 0;
+  if (check_matrix_dims(nrows, ncols)) goto done;
+  if (!(a = Matrix_New((int)nrows, (int)ncols, id))) goto done;
 
- int i, j, cnt;
- 
- for (j=0, cnt=0; j<MAT_NCOLS(a); j++) {
-   for (i=0; i< (int)view->shape[0]; i++, cnt++) {
-     
-     number n;
-     const Py_ssize_t stride0 = view->strides[0];
-     const Py_ssize_t stride1 = view->ndim == 2 ? view->strides[1] : 0;
-     switch (id) {
-     case INT :
-       if (int_to_int_t)
-	 MAT_BUFI(a)[cnt] =
-	   *(int *)((unsigned char*)view->buf+i*stride0+j*stride1);
-       else
-	 MAT_BUFI(a)[cnt] =
-	   *(int_t *)((unsigned char*)view->buf+i*stride0+j*stride1);
-       break;
-     case DOUBLE:
-       switch (src_id) {
-       case INT:
-	 if (int_to_int_t)
-	   n.d = *(int *)((unsigned char*)view->buf + i*stride0+j*stride1);
-	 else
-	   n.d = *(int_t *)((unsigned char*)view->buf + i*stride0+j*stride1);
-	 break;
-       case DOUBLE:
-	 n.d = *(double *)((unsigned char*)view->buf + i*stride0+j*stride1);
-	 break;
-       }
-       MAT_BUFD(a)[cnt] = n.d;
-       break;
-     case COMPLEX:
-       switch (src_id) {
-       case INT:
-#ifndef _MSC_VER
-	 if (int_to_int_t)
-	   n.z = *(int *)((unsigned char*)view->buf + i*stride0+j*stride1);
-	 else
-	   n.z = *(int_t *)((unsigned char*)view->buf + i*stride0+j*stride1);
-#else
-	 if (int_to_int_t)
-	   n.z = _Cbuild((double) *(int *)((unsigned char*)view->buf + i*stride0+j*stride1),0.0);
-	 else
-	   n.z = _Cbuild((double) *(int_t *)((unsigned char*)view->buf + i*stride0+j*stride1),0.0);
-#endif
-    	 break;
-       case DOUBLE:
-#ifndef _MSC_VER
-	 n.z = *(double *)((unsigned char*)view->buf+i*stride0+j*stride1);
-#else
-	 n.z = _Cbuild(*(double *)((unsigned char*)view->buf+i*stride0+j*stride1),0.0);
-#endif
-	 break;
-       case COMPLEX:
-#ifndef _MSC_VER
-	 n.z = *(double complex *)((unsigned char*)view->buf+i*stride0+j*stride1);
-#else
-	 n.z = *(_Dcomplex *)((unsigned char*)view->buf+i*stride0+j*stride1);
-#endif
-	 break;
-       }
-       MAT_BUFZ(a)[cnt] = n.z;
-       break;
-     }
-   }
- } 
- 
- PyBuffer_Release(view); 
- free(view);
- return a;
+  /* elements that need no conversion are copied */
+  int same = sizeof(int_t) == sizeof(double) &&
+      buffer_code_id(code) == id && view.itemsize == E_SIZE[id] &&
+      code != 'L' && code != 'Q' && code != 'N';
+
+  int_t i, j, cnt = 0;
+  for (j=0; j<ncols; j++)
+    for (i=0; i<nrows; i++, cnt++) {
+      number n;
+      if (same) {
+        /* constant sizes, for a copy without a function call */
+        const char *src = (const char *)view.buf + i*stride0 + j*stride1;
+        if (id == COMPLEX)
+          memcpy((double *)MAT_BUF(a) + 2*cnt, src, 2*sizeof(double));
+        else
+          memcpy((double *)MAT_BUF(a) + cnt, src, sizeof(double));
+        continue;
+      }
+      if (read_buffer_item((const char *)view.buf + i*stride0 + j*stride1,
+          code, id, &n)) {
+        Py_CLEAR(a);
+        goto done;
+      }
+      write_num[id](MAT_BUF(a), cnt, &n, 0);
+    }
+
+  done:
+  PyBuffer_Release(&view);
+  return a;
+}
+
+/*
+  Creates an 'i' matrix from the buffer of an integer array. Boolean arrays
+  are refused: NumPy uses them as masks, not as lists of zeros and ones.
+ */
+matrix *Matrix_NewIndexFromPyBuffer(PyObject *obj)
+{
+  Py_buffer view;
+  int ndim = 0;
+
+  if (PyObject_GetBuffer(obj, &view, PyBUF_FORMAT | PyBUF_STRIDES))
+    PY_ERR_TYPE("buffer not supported");
+  char code = buffer_code(&view);
+  PyBuffer_Release(&view);
+
+  if (!code || code == '?' || buffer_code_id(code) != INT)
+    PY_ERR_TYPE("index arrays must have an integer type");
+
+  return Matrix_NewFromPyBuffer(obj, INT, &ndim);
+}
+
+/*
+  Converts NumPy scalars and zero-dimensional arrays, which export a buffer
+  without dimensions, to Python numbers. Returns a new reference to the
+  number, or to 'o' itself if it is anything else.
+ */
+PyObject * scalar_to_number(PyObject *o)
+{
+  if (!PY_NUMBER(o) && !X_Matrix_Check(o) && PyObject_CheckBuffer(o)) {
+    Py_buffer view;
+    if (PyObject_GetBuffer(o, &view, PyBUF_FORMAT | PyBUF_STRIDES))
+      PyErr_Clear();
+    else {
+      PyObject *ret = NULL;
+      char code = view.ndim == 0 ? buffer_code(&view) : 0;
+      if (code) {
+        number n;
+        int id = buffer_code_id(code);
+        /* through __index__ large unsigned integers are exact */
+        if (id == INT && code != '?' && PyIndex_Check(o))
+          ret = PyNumber_Index(o);
+        else if (!read_buffer_item(view.buf, code, id, &n))
+          ret = (id == INT ? PyLong_FromSsize_t(n.i) : num2PyObject[id](&n, 0));
+      }
+      PyBuffer_Release(&view);
+      if (code) return ret;
+    }
+  }
+  Py_INCREF(o);
+  return o;
+}
+
+/*
+  Converts an index to a type that the indexing functions handle: integer
+  scalars become Python integers and integer arrays become 'i' matrices.
+  Returns a new reference to the result, or to 'o' itself if it is anything
+  else.
+ */
+PyObject * convert_index(PyObject *o)
+{
+  PyObject *ret = NULL;
+
+  if (PyLong_Check(o)) { Py_INCREF(o); ret = o; }
+  else if (PySlice_Check(o) || PyList_Check(o) || X_Matrix_Check(o)) {
+    Py_INCREF(o);
+    return o;
+  }
+  else if (PyObject_CheckBuffer(o)) {
+    if (!(ret = scalar_to_number(o))) return NULL;
+    if (ret == o && !PY_NUMBER(o)) {
+      Py_DECREF(ret);
+      return (PyObject *)Matrix_NewIndexFromPyBuffer(o);
+    }
+  }
+  else if (PyIndex_Check(o)) ret = PyNumber_Index(o);
+  else { Py_INCREF(o); ret = o; }
+
+  if (ret && PyLong_Check(ret) &&
+      PyNumber_AsSsize_t(ret, PyExc_IndexError) == -1 && PyErr_Occurred())
+    Py_CLEAR(ret);
+
+  return ret;
+}
+
+/*
+  Applies convert_index to the argument of a subscript, which is a tuple in
+  two-argument indexing.
+ */
+PyObject * convert_subscript(PyObject *args)
+{
+  if (!PyTuple_Check(args) || PyTuple_GET_SIZE(args) != 2)
+    return convert_index(args);
+
+  PyObject *ret = NULL;
+  PyObject *argI = PyTuple_GET_ITEM(args, 0), *argJ = PyTuple_GET_ITEM(args, 1);
+  PyObject *I_ = convert_index(argI);
+  PyObject *J_ = I_ ? convert_index(argJ) : NULL;
+
+  if (J_) {
+    if (I_ == argI && J_ == argJ) { Py_INCREF(args); ret = args; }
+    else ret = PyTuple_Pack(2, I_, J_);
+  }
+  Py_XDECREF(I_);
+  Py_XDECREF(J_);
+  return ret;
+}
+
+/*
+  Copies a list of blocks, or a list of lists of blocks, with NumPy scalars
+  converted to numbers and SciPy sparse matrices to sparse matrices.
+ */
+PyObject * convert_blocks(PyObject *L)
+{
+  PyObject *ret = PyList_GetSlice(L, 0, PyList_GET_SIZE(L));
+  if (!ret) return NULL;
+
+  int_t i;
+  for (i=0; i<PyList_GET_SIZE(ret); i++) {
+    PyObject *item = PyList_GET_ITEM(ret, i), *block;
+
+    if (PyList_Check(item)) {
+      if (Py_EnterRecursiveCall(" in a list of blocks")) block = NULL;
+      else {
+        block = convert_blocks(item);
+        Py_LeaveRecursiveCall();
+      }
+    }
+    else if (IS_SCIPY_SPARSE(item))
+      block = (PyObject *)SpMatrix_NewFromSciPy(item, -1);
+    else
+      block = scalar_to_number(item);
+
+    if (!block) { Py_DECREF(ret); return NULL; }
+    PyList_SetItem(ret, i, block);
+  }
+  return ret;
 }
 
 /*
@@ -375,20 +574,28 @@ Matrix_NewFromNumber(int nrows, int ncols, int id, void *val, int val_id)
 matrix * Matrix_NewFromSequence(PyObject *x, int id)
 {
   int_t i, len = PySequence_Size(x);
-  PyObject *seq = PySequence_Fast(x, "list is not iterable");
+  if (len < 0) return NULL;
+
+  /* a copy, because converting an item can run code that changes 'x' */
+  PyObject *seq = PySequence_List(x);
   if (!seq) return NULL;
+  len = PyList_GET_SIZE(seq);
 
-  if (id == -1) {
-    for (i=0; i<len; i++) {
-      PyObject *item = PySequence_Fast_GET_ITEM(seq, i);
+  int seq_id = -1;
+  for (i=0; i<len; i++) {
+    PyObject *item = PyList_GET_ITEM(seq, i);
 
+    if (!PY_NUMBER(item)) {
+      if (!(item = scalar_to_number(item))) { Py_DECREF(seq); return NULL; }
       if (!PY_NUMBER(item)) {
-        Py_DECREF(seq); PY_ERR_TYPE("non-numeric element in list");
+        Py_DECREF(item); Py_DECREF(seq);
+        PY_ERR_TYPE("non-numeric element in list");
       }
-
-      id = MAX(id, get_id(item, 1));
+      PyList_SetItem(seq, i, item);
     }
+    if (id == -1) seq_id = MAX(seq_id, get_id(item, 1));
   }
+  if (id == -1) id = seq_id;
 
   if (!len) { Py_DECREF(seq); return Matrix_New(0, 1, (id < 0 ? INT : id)); }
 
@@ -398,16 +605,10 @@ matrix * Matrix_NewFromSequence(PyObject *x, int id)
   if (!L) { Py_DECREF(seq); return NULL; }
 
   for (i=0; i<len; i++) {
-    PyObject *item = PySequence_Fast_GET_ITEM(seq, i);
-
-    if (!PY_NUMBER(item)) {
-      Py_DECREF(seq); Py_DECREF(L);
-      PY_ERR_TYPE("non-numeric type in list");
-    }
-
     number n;
-    if (convert_num[id](&n, item, 1, 0)) {
+    if (convert_num[id](&n, PyList_GET_ITEM(seq, i), 1, 0)) {
       Py_DECREF(L); Py_DECREF(seq);
+      if (PyErr_ExceptionMatches(PyExc_OverflowError)) return NULL;
       PY_ERR(PyExc_TypeError, err_mtx_list2matrix[id]);
     }
     write_num[id](L->buffer, i, &n, 0);
@@ -443,7 +644,7 @@ matrix * dense(spmatrix *self)
 
 int convert_array(void *dest, void *src, int dest_id, int src_id, int n);
 
-matrix * dense_concat(PyObject *L, int id_arg)
+static matrix * dense_concat_blocks(PyObject *L, int id_arg)
 {
   int_t m=0, n=0, mk=0, nk=0, i=0, j, id = 0;
   PyObject *col;
@@ -525,14 +726,27 @@ matrix * dense_concat(PyObject *L, int id_arg)
 
         } else {
 
-          convert_num[id]((unsigned char*)MAT_BUF(A) + (mk+(nk+jk)*m)*E_SIZE[id],
-              Lij, 1, 0);
+          if (convert_num[id]((unsigned char*)MAT_BUF(A) +
+              (mk+(nk+jk)*m)*E_SIZE[id], Lij, 1, 0)) {
+            Py_DECREF(A);
+            return NULL;
+          }
         }
       }
       mk += blk_nrows;
     }
     nk += blk_ncols;
   }
+  return A;
+}
+
+matrix * dense_concat(PyObject *L, int id_arg)
+{
+  PyObject *blocks = convert_blocks(L);
+  if (!blocks) return NULL;
+
+  matrix *A = dense_concat_blocks(blocks, id_arg);
+  Py_DECREF(blocks);
   return A;
 }
 
@@ -583,13 +797,18 @@ matrix_new(PyTypeObject *type, PyObject *args, PyObject *kwds)
 
   matrix *ret = NULL;
   /* x is a number */
-  if (PY_NUMBER(Objx))
-    return (PyObject *)
-      Matrix_NewFromNumber(MAX((int)nrows, size ? 0 : 1),
-			   MAX((int)ncols, size ? 0 : 1), (id == -1 ? get_id(Objx,1):id),Objx,1);
+  PyObject *num = scalar_to_number(Objx);
+  if (!num) return NULL;
+  if (PY_NUMBER(num)) {
+    ret = Matrix_NewFromNumber(MAX((int)nrows, size ? 0 : 1),
+        MAX((int)ncols, size ? 0 : 1), (id == -1 ? get_id(num,1) : id), num, 1);
+    Py_DECREF(num);
+    return (PyObject *)ret;
+  }
+  Py_DECREF(num);
 
   /* a matrix */
-  else if (Matrix_Check(Objx))
+  if (Matrix_Check(Objx))
     ret = Matrix_NewFromMatrix((matrix *)Objx, (id == -1 ?MAT_ID(Objx):id));
 
   /* sparse matrix */
@@ -610,11 +829,24 @@ matrix_new(PyTypeObject *type, PyObject *args, PyObject *kwds)
     ret = Matrix_NewFromPyBuffer(Objx, id, &ndim);
   }
 
+  /* SciPy sparse matrix */
+  else if (IS_SCIPY_SPARSE(Objx)) {
+    spmatrix *tmp = SpMatrix_NewFromSciPy(Objx, id);
+    if (!tmp) return NULL;
+    ret = dense(tmp);
+    Py_DECREF(tmp);
+    if (ret && id != -1 && MAT_ID(ret) != id) {
+      Py_DECREF(ret);
+      PY_ERR_TYPE("illegal type conversion");
+    }
+  }
+
   /* x is a list */
   else if (PyList_Check(Objx)) {
 
     /* first try a regular list */
     if (!(ret = Matrix_NewFromSequence(Objx, id))) {
+      if (PyErr_ExceptionMatches(PyExc_OverflowError)) return NULL;
       PyErr_Clear();
       /* try concatenation */
       ret = dense_concat(Objx, id);
@@ -630,7 +862,7 @@ matrix_new(PyTypeObject *type, PyObject *args, PyObject *kwds)
 
   if (ret && size) {
     if (nrows*ncols == MAT_LGT(ret)) {
-      ret->nrows=nrows; ret->ncols=ncols;
+      set_matrix_dims(ret, (int)nrows, (int)ncols);
     } else {
       Py_DECREF(ret); PY_ERR_TYPE("wrong matrix dimensions");
     }
@@ -702,7 +934,7 @@ matrix * create_indexlist(int_t dim, PyObject *A)
   /* integer */
 #if PY_MAJOR_VERSION >= 3
   if (PyLong_Check(A)) {
-    i = PyLong_AS_LONG(A);
+    i = PyLong_AsSsize_t(A);
 #else
   if (PyInt_Check(A)) {
     i = PyInt_AS_LONG(A);
@@ -745,7 +977,8 @@ matrix * create_indexlist(int_t dim, PyObject *A)
   else if (PyList_Check(A)) {
     if (!(x = (matrix *)Matrix_NewFromSequence(A, INT))) return NULL;
 
-    return create_indexlist(dim, (PyObject *)x);
+    if (!create_indexlist(dim, (PyObject *)x)) { Py_DECREF(x); return NULL; }
+    return x;
   }
   else PY_ERR(PyExc_TypeError, "invalid index argument");
 }
@@ -762,7 +995,7 @@ matrix_subscr(matrix* self, PyObject* args)
   matrix *Il = NULL, *Jl = NULL, *ret;
 #if PY_MAJOR_VERSION >= 3
   if (PyLong_Check(args)) {
-    int_t i = PyLong_AS_LONG(args);
+    int_t i = PyLong_AsSsize_t(args);
 #else
   if (PyInt_Check(args)) {
     int_t i = PyInt_AS_LONG(args);
@@ -798,7 +1031,7 @@ matrix_subscr(matrix* self, PyObject* args)
   /* handle normal subscripts (two integers) separately */
 #if PY_MAJOR_VERSION >= 3
   if (PyLong_Check(argI) && PyLong_Check(argJ)) {
-    int i = PyLong_AS_LONG(argI), j = PyLong_AS_LONG(argJ);
+    int_t i = PyLong_AsSsize_t(argI), j = PyLong_AsSsize_t(argJ);
 #else
   if (PyInt_Check(argI) && PyInt_Check(argJ)) {
     int i = PyInt_AS_LONG(argI), j = PyInt_AS_LONG(argJ);
@@ -912,7 +1145,10 @@ matrix_ass_subscr(matrix* self, PyObject* args, PyObject* val)
     }
     number n;
     if (PY_NUMBER(val) || (Matrix_Check(val) && MAT_LGT(val)==1)) {
-      convert_num[id](&n, val, (Matrix_Check(val) ? 0 : 1), 0);
+      if (convert_num[id](&n, val, (Matrix_Check(val) ? 0 : 1), 0)) {
+        if (decref_val) { Py_DECREF(val); }
+        free_lists_exit(args,(PyObject *)NULL,Il,(PyObject *)NULL,-1);
+      }
 
       for (i=0; i<MAT_LGT(Il); i++)
         write_num[id](self->buffer,CWRAP(MAT_BUFI(Il)[i],MAT_LGT(self)),&n,0);
@@ -1019,7 +1255,7 @@ matrix_ass_subscr(matrix* self, PyObject* args, PyObject* val)
   if (PY_NUMBER(val) || (Matrix_Check(val) && MAT_LGT(val)==1)) {
     if (convert_num[id](&n, val, (Matrix_Check(val) ? 0 : 1), 0)) {
       if (decref_val) { Py_DECREF(val); }
-      free_lists_exit(Il,Jl,argI,argJ,-1);
+      free_lists_exit(argI,argJ,Il,Jl,-1);
     }
 
     for (j=0; j < MAT_LGT(Jl); j++)
@@ -1068,10 +1304,34 @@ matrix_ass_subscr(matrix* self, PyObject* args, PyObject* val)
   free_lists_exit(argI,argJ,Il,Jl,0);
 }
 
+static PyObject * matrix_getitem(matrix *self, PyObject *args)
+{
+  PyObject *ret, *index = convert_subscript(args);
+  if (!index) return NULL;
+
+  ret = matrix_subscr(self, index);
+  Py_DECREF(index);
+  return ret;
+}
+
+static int matrix_setitem(matrix *self, PyObject *args, PyObject *val)
+{
+  PyObject *index, *num = NULL;
+  int ret = -1;
+
+  if (!(index = convert_subscript(args))) return -1;
+  if (!val || (num = scalar_to_number(val)))
+    ret = matrix_ass_subscr(self, index, num);
+
+  Py_XDECREF(num);
+  Py_DECREF(index);
+  return ret;
+}
+
 static PyMappingMethods matrix_as_mapping = {
     (lenfunc)matrix_length,
-    (binaryfunc)matrix_subscr,
-    (objobjargproc)matrix_ass_subscr
+    (binaryfunc)matrix_getitem,
+    (objobjargproc)matrix_setitem
 };
 
 static PyObject * matrix_transpose(matrix *self) {
@@ -1375,12 +1635,7 @@ matrix_set_size(matrix *self, PyObject *value, void *closure)
   if (m*n != MAT_LGT(self))
     PY_ERR_INT(PyExc_TypeError, "number of elements in matrix cannot change");
 
-  MAT_NROWS(self) = m;
-  MAT_NCOLS(self) = n;
-  self->shape[0] = m;
-  self->shape[1] = n;
-  self->strides[0] = E_SIZE[self->id];
-  self->strides[1] = m * E_SIZE[self->id];
+  set_matrix_dims(self, (int)m, (int)n);
 
   return 0;
 }
@@ -1824,6 +2079,45 @@ static PyObject * matrix_isub(PyObject *self,PyObject *other)
   return matrix_sub_generic(self, other, 1);
 }
 
+/* Matrix product of two dense matrices, without scalar multiplication. */
+static PyObject * matrix_product(PyObject *self, PyObject *other)
+{
+  int id = MAX(MAT_ID(self), MAT_ID(other));
+
+  if (MAT_NCOLS(self) != MAT_NROWS(other))
+    PY_ERR_TYPE("incompatible dimensions");
+
+  int m = MAT_NROWS(self), n = MAT_NCOLS(other), k = MAT_NCOLS(self);
+
+  int ldA = MAX(1,MAT_NROWS(self));
+  int ldB = MAX(1,MAT_NROWS(other));
+  int ldC = MAX(1,MAT_NROWS(self));
+  char transA='N', transB='N';
+
+  void *self_coerce = convert_mtx_alloc((matrix *)self, id);
+  if (!self_coerce) return PyErr_NoMemory();
+
+  void *other_coerce = convert_mtx_alloc((matrix *)other, id);
+  if (!other_coerce) {
+    if (MAT_ID(self) != id) { free(self_coerce); }
+    return PyErr_NoMemory();
+  }
+
+  matrix *c = Matrix_New(m, n, id);
+  if (!c) {
+    if (MAT_ID(self) != id)  { free(self_coerce); }
+    if (MAT_ID(other) != id) { free(other_coerce); }
+    return NULL;
+  }
+
+  gemm[id](&transA, &transB, &m, &n, &k, &One[id], self_coerce,
+      &ldA, other_coerce, &ldB, &Zero[id], MAT_BUF(c), &ldC);
+
+  if (MAT_ID(self) != id)  { free(self_coerce); }
+  if (MAT_ID(other) != id) { free(other_coerce); }
+  return (PyObject *)c;
+}
+
 static PyObject *
 matrix_mul_generic(PyObject *self, PyObject *other, int inplace)
 {
@@ -1889,45 +2183,25 @@ matrix_mul_generic(PyObject *self, PyObject *other, int inplace)
       return self;
     }
     }
-  else { /* multiplying two matrices */
-    if (MAT_NCOLS(self) != MAT_NROWS(other))
-      PY_ERR_TYPE("incompatible dimensions");
-
-    int m = MAT_NROWS(self), n = MAT_NCOLS(other), k = MAT_NCOLS(self);
-
-    int ldA = MAX(1,MAT_NROWS(self));
-    int ldB = MAX(1,MAT_NROWS(other));
-    int ldC = MAX(1,MAT_NROWS(self));
-    char transA='N', transB='N';
-
-    void *self_coerce = convert_mtx_alloc((matrix *)self, id);
-    if (!self_coerce) return PyErr_NoMemory();
-
-    void *other_coerce = convert_mtx_alloc((matrix *)other, id);
-    if (!other_coerce) {
-      if (MAT_ID(self) != id) { free(self_coerce); }
-      return PyErr_NoMemory();
-    }
-
-    matrix *c = Matrix_New(m, n, id);
-    if (!c) {
-      if (MAT_ID(self) != id)  { free(self_coerce); }
-      if (MAT_ID(other) != id) { free(other_coerce); }
-      return NULL;
-    }
-
-    gemm[id](&transA, &transB, &m, &n, &k, &One[id], self_coerce,
-        &ldA, other_coerce, &ldB, &Zero[id], MAT_BUF(c), &ldC);
-
-    if (MAT_ID(self) != id)  { free(self_coerce); }
-    if (MAT_ID(other) != id) { free(other_coerce); }
-    return (PyObject *)c;
-  }
+  else return matrix_product(self, other);
 }
 
 static PyObject * matrix_mul(PyObject *self, PyObject *other)
 {
   return matrix_mul_generic(self, other, 0);
+}
+
+/*
+  A @ B is always the matrix product: a 1x1 matrix is not a scalar here.
+  Sparse operands are left to spmatrix, and arrays to NumPy.
+ */
+static PyObject * matrix_matmul(PyObject *self, PyObject *other)
+{
+  if (!Matrix_Check(self) || !Matrix_Check(other)) {
+    Py_INCREF(Py_NotImplemented);
+    return Py_NotImplemented;
+  }
+  return matrix_product(self, other);
 }
 
 static PyObject * matrix_imul(PyObject *self,PyObject *other)
@@ -2167,7 +2441,9 @@ static PyNumberMethods matrix_as_number = {
 #if PY_MAJOR_VERSION < 3
     0,                         /*nb_inplace_true_divide*/
 #else
-    (binaryfunc)matrix_idiv    /*nb_inplace_true_divide*/
+    (binaryfunc)matrix_idiv,   /*nb_inplace_true_divide*/
+    0,                         /*nb_index*/
+    (binaryfunc)matrix_matmul, /*nb_matrix_multiply*/
 #endif
 };
 
