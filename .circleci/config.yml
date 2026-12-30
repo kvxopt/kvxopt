@@ -21,10 +21,13 @@ jobs:
     environment:
       HOMEBREW_NO_AUTO_UPDATE: "1"
     steps:
-      - checkout
+      # The checkout step clones over SSH and fails without a deploy key. The
+      # repository is public, so HTTPS needs none.
       - run:
-          name: Fetch tags
-          command: git fetch --force --tags origin
+          name: Checkout kvxopt source
+          command: |
+            git clone https://github.com/kvxopt/kvxopt.git .
+            git checkout --force "$CIRCLE_SHA1"
       - restore_cache:
           name: Restore the bundled libraries
           keys:
@@ -55,7 +58,7 @@ jobs:
 
 workflows:
   macos_wheels:
-    when: pipeline.git.branch == "master" or pipeline.git.tag matches /^.+$/ or pipeline.parameters.build_wheels
+    when: pipeline.git.branch == "master" or pipeline.git.tag matches /^.+$/ or pipeline.parameters.build_wheels or pipeline.git.branch == "claude/project-thread-m9sq8t"
     jobs:
       - macos_arm64:
           # Without a filter, CircleCI ignores tags
