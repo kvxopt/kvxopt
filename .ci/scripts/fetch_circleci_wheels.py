@@ -62,12 +62,12 @@ def items(path, pages=MAX_PAGES, **query):
 
 
 def is_build_of(pipeline, commit, ref_type, ref):
-    # vcs describes OAuth projects and trigger_parameters.git GitHub App ones
+    # vcs describes OAuth pipelines and trigger_parameters.git GitHub App ones
     vcs = pipeline.get("vcs") or {}
     git = (pipeline.get("trigger_parameters") or {}).get("git") or {}
-    return commit in (vcs.get("revision"), git.get("checkout_sha")) and ref in (
-        vcs.get(ref_type),
-        git.get(ref_type),
+    full_ref = f"refs/{'heads' if ref_type == 'branch' else 'tags'}/{ref}"
+    return commit in (vcs.get("revision"), git.get("checkout_sha")) and (
+        vcs.get(ref_type) == ref or git.get("ref") == full_ref
     )
 
 
