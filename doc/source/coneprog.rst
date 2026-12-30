@@ -2015,9 +2015,11 @@ libraries.
     :const:`'dsdp'` uses 
     the `DSDP5.8 <http://www-unix.mcs.anl.gov/DSDP>`_.  
 
-The kvxopt wheels on PyPI include GLPK.  MOSEK and DSDP need to be installed
-separately.  A build of kvxopt from source includes the GLPK and DSDP
-interfaces only if they are enabled in the build.
+The kvxopt wheels on PyPI include GLPK.  MOSEK needs to be installed
+separately.  The wheels do not include the DSDP interface: to use it, install
+DSDP and build kvxopt from source with the environment variable
+``KVXOPT_BUILD_DSDP=1``.  In the same way, a build from source includes the
+GLPK interface only with ``KVXOPT_BUILD_GLPK=1``.
 
 .. function:: kvxopt.glpk.lp(c, G, h[, A, b[, options]])
 
