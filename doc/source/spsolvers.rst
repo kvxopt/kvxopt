@@ -428,9 +428,9 @@ code computes
 >>> Fs = klu.symbolic(A)
 >>> FA = klu.numeric(A, Fs)
 >>> FB = klu.numeric(B, Fs)
->>> klu.solve(A, FS, FA, x)
->>> klu.solve(B, FS, FB, x)
->>> klu.solve(A, FS, FA, x, trans='T')
+>>> klu.solve(A, Fs, FA, x)
+>>> klu.solve(B, Fs, FB, x)
+>>> klu.solve(A, Fs, FA, x, trans='T')
 >>> print(x)
 [ 5.81e-01]
 [-2.37e-01]

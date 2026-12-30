@@ -1270,6 +1270,15 @@ adding entries with the following key values.
     number of iterative refinement steps when solving KKT equations
     (default: :const:`1`).
 
+:const:`'kktreg'`
+    :const:`None` or a nonnegative number (default: :const:`None`).  With a
+    positive value and the argument ``kktsolver = 'ldl'``, the solver adds
+    this number to the first :math:`n` diagonal entries of the KKT matrix and
+    subtracts it from the others.  The matrix is then nonsingular even if the
+    rank conditions do not hold.  The other KKT solvers do not use the
+    regularization.  :func:`gp <kvxopt.solvers.gp>` also uses this
+    parameter in its second attempt, with the default value :const:`1e-9`.
+
 The output dictionaries of :func:`cp`, :func:`cpl` and :func:`gp` also have
 the entries :const:`'iterations'`, the number of iterations, and
 :const:`'solve time'`, the time spent in the call, in seconds.

@@ -76,10 +76,6 @@ type (integer, double, or complex) of the matrix.
      [ 0  2]
      [ 1  3]
 
-     In Python 2.7 the following also works.
-
-     >>> A = matrix(xrange(4), (2,2))   
-
    * If ``x``  is a dense or sparse matrix, then the coefficients of 
      ``x``  are copied, in column-major order, to a new matrix of the 
      given size.  

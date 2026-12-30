@@ -1632,7 +1632,7 @@ with the level-2 BLAS function :func:`blas.gemv <kvxopt.blas.gemv>`.
         x = matrix(0.0, (n,1))
         H = matrix(0.0, (n,n))
 
-        for iter in xrange(MAXITERS):
+        for iter in range(MAXITERS):
             
             # Gradient is g = A^T * (1./(b-A*x)).
             d = (b - A*x)**-1
