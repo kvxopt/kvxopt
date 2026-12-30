@@ -387,5 +387,50 @@ def l1regls(A, b):
     return sol['x'][:n],sol['status']
 
 
+class TestZeroGap(unittest.TestCase):
+    """ The duality gap can be exactly zero in cpl(). """
+
+    def test_gap_underflow(self):
+        # The residuals never reach the tolerance, so the iterations continue
+        # until the gap underflows.  Depending on rounding errors it becomes
+        # zero before or after the iteration limit.
+        A, b = matrix([1.0, -0.3, 0.2], (1, 3)), matrix(0.09)
+        q = matrix([1.0, 2.0, 3.0])
+        for k in range(10):
+            a = matrix([math.sin(k + 1), math.cos(3*k), math.sin(5*k + 2)])
+
+            def F(x=None, z=None):
+                if x is None: return 1, matrix(0.1, (3, 1))
+                f = matrix([blas.dot(mul(q, x) + a, x), blas.dot(x, x) - 1.3])
+                Df = matrix([(2*mul(q, x) + a).T, 2*x.T])
+                if z is None: return f, Df
+                return f, Df, spdiag(2*(z[0]*q + z[1]))
+
+            options = {'show_progress': False}
+            ref = solvers.cp(F, A=A, b=b, options=options)
+            self.assertEqual(ref['status'], 'optimal')
+            options.update(feastol=1e-30, abstol=1e-320, reltol=1e-320,
+                           maxiters=300)
+            sol = solvers.cp(F, A=A, b=b, options=options)
+            self.assertLess(sol['gap'], 1e-100)
+            self.assertAlmostEqual(sol['primal objective'],
+                                   ref['primal objective'], 5)
+
+    def test_no_inequalities(self):
+        # x is determined by A*x = b
+        def F(x=None, z=None):
+            if x is None: return 0, matrix(1.0, (2, 1))
+            f, Df = matrix(0.0, (0, 1)), matrix(0.0, (0, 2))
+            if z is None: return f, Df
+            return f, Df, spmatrix([], [], [], (2, 2))
+
+        sol = solvers.cpl(matrix([1., 1.]), F, A=matrix([1., 0., 0., 2.], (2, 2)),
+                          b=matrix([1., 4.]), options={'show_progress': False})
+        self.assertEqual(sol['status'], 'optimal')
+        self.assertAlmostEqual(sol['x'][0], 1.0)
+        self.assertAlmostEqual(sol['x'][1], 2.0)
+        self.assertEqual(sol['gap'], 0.0)
+
+
 if __name__ == '__main__':
     unittest.main()
