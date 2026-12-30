@@ -76,5 +76,26 @@ class TestGLPK(unittest.TestCase):
         sol5 = solvers.lp(c,G,h,solver='glpk')
         self.assertTrue(sol5['status']=='optimal')
 
+    def test_negative_limits(self):
+        # GLPK aborts the process, so run each call in its own interpreter.
+        import subprocess, sys
+        code = (
+            "from kvxopt import glpk, matrix\n"
+            "c, G = matrix([-1., -1.]), matrix([[1., -1., 0.], [1., 0., -1.]])\n"
+            "h = matrix([1.5, 0., 0.])\n"
+            "for name in %r:\n"
+            "    try: %s\n"
+            "    except ValueError: print('ValueError')\n")
+        for names, call in (
+                (['it_lim', 'tm_lim', 'out_frq', 'out_dly'],
+                 "glpk.lp(c, G, h, options={name: -1})"),
+                (['tm_lim', 'out_frq', 'out_dly'],
+                 "glpk.ilp(c, G, h, I={0, 1}, options={name: -1})")):
+            with self.subTest(call=call):
+                out = subprocess.run([sys.executable, "-c", code % (names, call)],
+                    capture_output=True, text=True)
+                self.assertEqual(out.returncode, 0, out.stderr)
+                self.assertEqual(out.stdout.split(), len(names)*['ValueError'])
+
 if __name__ == '__main__':
     unittest.main()

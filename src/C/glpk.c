@@ -346,6 +346,15 @@ static PyObject *simplex(PyObject *self, PyObject *args, PyObject *kwrds)
     if (param != opts)
         Py_DECREF(param);
 
+    /* GLPK aborts the process if one of these parameters is negative. */
+    if (smcp.tm_lim < 0 || smcp.out_frq < 0 || smcp.out_dly < 0 ||
+        smcp.it_lim < 0) {
+        PyErr_SetString(PyExc_ValueError, "glpk.options 'it_lim', 'tm_lim', 'out_frq' and 'out_dly' must be nonnegative");
+        Py_XDECREF(t);
+        glp_delete_prob(lp);
+        return NULL;
+    }
+
     switch (glp_simplex(lp, &smcp)){
 
         case 0:
@@ -858,6 +867,14 @@ static PyObject *integer(PyObject *self, PyObject *args,
 
     if (param != opts)
         Py_DECREF(param);
+
+    /* GLPK aborts the process if one of these parameters is negative. */
+    if (iocp.tm_lim < 0 || iocp.out_frq < 0 || iocp.out_dly < 0) {
+        PyErr_SetString(PyExc_ValueError, "glpk.options 'tm_lim', 'out_frq' and 'out_dly' must be nonnegative");
+        Py_XDECREF(t);
+        glp_delete_prob(lp);
+        return NULL;
+    }
 #if (GLP_MAJOR_VERSION >= 4 && GLP_MINOR_VERSION >= 35) || GLP_MAJOR_VERSION >= 5
     iocp.presolve = GLP_ON;
 #endif
