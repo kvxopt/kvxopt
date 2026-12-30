@@ -1577,6 +1577,8 @@ def coneqp(P, q, G = None, h = None, dims = None, A = None, b = None,
 
         In both cases the 2-norms of the residuals in the equalities are at
         most solvers.options['feastol'] (default 1e-7).
+        If x'*P*x is not negligible compared to q'*x at the last iterate, the
+        status is 'unknown', because the problem may have a solution.
 
         If the status is 'unknown', 'x', 'y', 's', 'z' are the last
         iterates before termination.  These satisfy s > 0 and z > 0,
@@ -2329,15 +2331,22 @@ def coneqp(P, q, G = None, h = None, dims = None, A = None, b = None,
             rz = matrix(sc)
             fG(xc, rz, beta = 1.0)
             resz = misc.snrm2(rz, dims)
-            # w = [P; A; G]' * [rx; ry; rz]
-            w = xnewcopy(q)
-            fP(rx, w)
-            fA(ry, w, beta = 1.0, trans = 'T')
-            fG(rz, w, beta = 1.0, trans = 'T')
+            # wx = P*rx, wy = A'*ry, wz = G'*rz
+            wx, wy, wz = xnewcopy(q), xnewcopy(q), xnewcopy(q)
+            fP(rx, wx)
+            fA(ry, wy, trans = 'T')
+            fG(rz, wz, trans = 'T')
+            nrmx = math.sqrt(xdot(xc, xc))
             size = math.sqrt(xdot(q, q)) * math.sqrt(xdot(xc, xc))
+            # The curvature x'*P*x must also be negligible compared to q'*x at
+            # the iterate xl = t*xc itself.  Otherwise the objective can have
+            # a minimum along xc.
+            curv = t * abs(xdot(xc, rx))
             if size <= MAXCANCEL and max(resx, resy, resz) <= FEASTOL and \
-                isnull(math.sqrt(resx**2 + resy**2 + resz**2),
-                math.sqrt(xdot(w, w)), math.sqrt(xdot(xc, xc))):
+                curv <= 1e-2 and \
+                isnull(resx, math.sqrt(xdot(wx, wx)), nrmx) and \
+                isnull(resy, math.sqrt(xdot(wy, wy)), nrmx) and \
+                isnull(resz, math.sqrt(xdot(wz, wz)), nrmx):
                 if show_progress:
                     print("Certificate of dual infeasibility found.")
                 sol.update({ 'status': 'dual infeasible',
@@ -2362,7 +2371,6 @@ def coneqp(P, q, G = None, h = None, dims = None, A = None, b = None,
         xcopy(q, rx)
         fP(x, rx, beta = 1.0)
         f0 = 0.5 * (xdot(x, rx) + xdot(x, q))
-        xcopy(rx, rcert)
         fA(y, rx, beta = 1.0, trans = 'T')
         fG(z, rx, beta = 1.0, trans = 'T')
         resx = math.sqrt(xdot(rx, rx))
@@ -2411,9 +2419,10 @@ def coneqp(P, q, G = None, h = None, dims = None, A = None, b = None,
         blas.copy(z, zl)
         stats = (iters, gap, relgap, pcost, dcost, pres, dres)
 
-        # rcert := rx - rcert = A'*y + G'*z
-        xscal(-1.0, rcert)
-        xaxpy(rx, rcert)
+        # rcert = A'*y + G'*z.  This is not computed from rx, where it can be
+        # lost in the rounding error.
+        fA(y, rcert, trans = 'T')
+        fG(z, rcert, beta = 1.0, trans = 'T')
         t = -misc.sdot(h, z, dims) - ydot(b, y)
         if 0.0 < t < float('inf') and \
             math.sqrt(xdot(rcert, rcert)) / t < rescert and \

@@ -902,6 +902,13 @@ static PyObject *integer(PyObject *self, PyObject *args,
         glp_delete_prob(lp);
         return NULL;
     }
+    if (iocp.cb_size < 0 || iocp.cb_size > 256) {
+        PyErr_SetString(PyExc_ValueError,
+            "glpk.options 'cb_size' must be between 0 and 256");
+        Py_XDECREF(t);
+        glp_delete_prob(lp);
+        return NULL;
+    }
 #endif
 #if (GLP_MAJOR_VERSION >= 4 && GLP_MINOR_VERSION >= 35) || GLP_MAJOR_VERSION >= 5
     iocp.presolve = GLP_ON;

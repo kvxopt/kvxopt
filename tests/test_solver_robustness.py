@@ -103,6 +103,33 @@ class TestInfeasibleQP(unittest.TestCase):
                         options=dict(QUIET, maxiters=k))
                     self.assertNotIn('infeasible', sol['status'])
 
+    def test_slack_residual_does_not_hide_curvature(self):
+        one = matrix(1.0)
+        sol = solvers.coneqp(matrix(1e-8), matrix(-1.0), matrix(-1.0),
+            matrix(0.0), options=dict(QUIET, maxiters=1),
+            initvals={'x': one, 's': matrix(1.0 + 1e-7), 'z': one})
+        self.assertEqual(sol['status'], 'unknown')
+        # Positive definite P, x = 0 is strictly feasible, default start.
+        P = spmatrix([4.315762372617799e-6, 5.804495448173646e-10,
+            2.1777346707471124e-12], range(3), range(3))
+        q = matrix([0.19254060583859198, -0.40080812103195607,
+            -1.9029547557688855])
+        G = matrix([-1.0899948755544535, 1.0368790788896665,
+            0.24890272766509133, 0.39476963461375775,
+            0.18532666042839877, -1.6660625253119432], (2, 3))
+        h = matrix([0.8552509687647372, 0.5063848458947204])
+        sol = solvers.qp(P, q, G, h, options=QUIET)
+        self.assertNotIn('infeasible', sol['status'])
+
+    def test_certificate_with_large_q(self):
+        # G'*z is lost in the rounding error of P*x + q + G'*z.
+        G, h = matrix([1.0, -1.0]), matrix([0.0, -1.0])
+        sol = solvers.qp(matrix(1.0), matrix(1e20), G, h,
+            options=dict(QUIET, maxiters=30),
+            initvals={'x': matrix(0.0), 's': matrix(1.0, (2, 1)),
+                'z': matrix([2.0, 1.0])})
+        self.check_primal_certificate(sol, G, h)
+
     def test_certificate_after_bad_candidate(self):
         # z is orthogonal to G at the start, but h'*z is lost in rounding.
         G = matrix([[1.0, -1.0, 0.0, 0.0], [0.0, 0.0, 1.0, -1.0]])

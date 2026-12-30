@@ -92,7 +92,8 @@ class TestGLPK(unittest.TestCase):
                   ('tol_piv', -1.0)],
                  "glpk.lp(c, G, h, options={name: val})"),
                 ([('tm_lim', -1), ('out_frq', -1), ('out_dly', -1),
-                  ('tol_int', 5.0), ('tol_obj', 0.0), ('mip_gap', -1.0)],
+                  ('tol_int', 5.0), ('tol_obj', 0.0), ('mip_gap', -1.0),
+                  ('cb_size', -1), ('cb_size', 257)],
                  "glpk.ilp(c, G, h, I={0, 1}, options={name: val})")):
             with self.subTest(call=call):
                 out = subprocess.run([sys.executable, "-c", code % (names, call)],
