@@ -1,0 +1,62 @@
+version: 2.1
+
+# Builds the macOS wheels. GitHub Actions builds everything else and publishes:
+# .github/workflows/build_wheels_macos.yml waits for this job and downloads its wheels.
+#
+# The Free plan includes 30,000 macOS credits a month, and m4pro.medium costs 200 a
+# minute: 150 minutes. That is why only master and tags are built automatically. To
+# build another branch, trigger a pipeline for it with build_wheels set to true.
+
+parameters:
+  build_wheels:
+    description: Build the macOS wheels of a branch other than master
+    type: boolean
+    default: false
+
+jobs:
+  macos_arm64:
+    macos:
+      xcode: 16.4.0
+    resource_class: m4pro.medium
+    environment:
+      HOMEBREW_NO_AUTO_UPDATE: "1"
+    steps:
+      - checkout
+      - run:
+          name: Fetch tags
+          command: git fetch --force --tags origin
+      - restore_cache:
+          name: Restore the bundled libraries
+          keys:
+            - &deps_key deps-macos-arm64-v1-{{ checksum ".ci/config/versions.env" }}-{{ checksum ".ci/library_builders/build_unix.sh" }}-{{ checksum ".ci/scripts/build_macos.sh" }}
+      - run:
+          name: Build and test the wheels
+          no_output_timeout: 30m
+          command: |
+            # Releases always build the libraries
+            if [ -n "${CIRCLE_TAG:-}" ]; then
+              rm -rf "$HOME/kvxopt-deps"
+              export SETUPTOOLS_SCM_PRETEND_VERSION="$CIRCLE_TAG"
+            fi
+            export KVXOPT_DEPS_ARCHIVE="$HOME/kvxopt-deps/deps.tar.gz"
+            export CIBW_ARCHS_MACOS=arm64
+            export CIBW_BEFORE_ALL="bash .ci/scripts/install_dependencies.sh macos arm64"
+            python3 -m venv "$HOME/cibuildwheel"
+            "$HOME/cibuildwheel/bin/pip" install cibuildwheel==4.4.0
+            "$HOME/cibuildwheel/bin/cibuildwheel" --platform macos --output-dir wheelhouse
+      - save_cache:
+          name: Save the bundled libraries
+          key: *deps_key
+          paths:
+            - ~/kvxopt-deps
+      - store_artifacts:
+          path: wheelhouse
+          destination: wheelhouse
+
+workflows:
+  macos_wheels:
+    when: pipeline.git.branch == "master" or pipeline.git.tag matches /^.+$/ or pipeline.parameters.build_wheels
+    jobs:
+      - macos_arm64:
+          # Without a filter, CircleCI ignores tags
+          filters: pipeline.git.branch or pipeline.git.tag

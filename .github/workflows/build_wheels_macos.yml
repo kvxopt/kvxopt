@@ -10,9 +10,36 @@ on:
         required: true
         type: string
 
+# CircleCI builds the wheels of master and of the tags (.circleci/config.yml), because
+# GitHub often has no macOS runner available. Its free credits do not cover every pull
+# request, so those are still built here.
 jobs:
+  fetch_wheels:
+    name: Fetch wheels from CircleCI (arm64)
+    if: ${{ github.event_name != 'pull_request' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - name: Checkout kvxopt source
+        uses: actions/checkout@v4
+
+      - name: Wait for CircleCI and download the wheels
+        env:
+          CIRCLECI_PROJECT_SLUG: ${{ vars.CIRCLECI_PROJECT_SLUG }}
+        run: |
+          python3 .ci/scripts/fetch_circleci_wheels.py \
+            "$(git rev-parse HEAD)" "$GITHUB_REF_TYPE" "$GITHUB_REF_NAME" wheelhouse
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: cibw-wheels-macos-15-arm64
+          path: ./wheelhouse/*.whl
+          if-no-files-found: error
+          retention-days: 7
+
   build_wheels:
     name: Build on macOS (${{ matrix.arch }})
+    if: ${{ github.event_name == 'pull_request' }}
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
@@ -24,17 +51,6 @@ jobs:
 
     steps:
       - name: Checkout kvxopt source
-        if: ${{ github.event_name != 'pull_request' }}
-        uses: actions/checkout@v4
-        with:
-          repository: 'kvxopt/kvxopt'
-          ref: ${{ inputs.build_commit }}
-          path: .
-          fetch-depth: 0
-          fetch-tags: true
-
-      - name: Checkout kvxopt source (PR)
-        if: ${{ github.event_name == 'pull_request' }}
         uses: actions/checkout@v4
         with:
           fetch-depth: 0
@@ -55,9 +71,8 @@ jobs:
         run: |
           echo "Building from commit: $(git rev-parse HEAD)"
 
-      # Building the libraries takes most of the job. Releases always build them.
+      # Building the libraries takes most of the job.
       - name: Cache bundled libraries
-        if: ${{ github.event_name != 'release' && github.ref_type != 'tag' }}
         uses: actions/cache@v4
         with:
           path: ${{ runner.temp }}/kvxopt-deps
