@@ -59,11 +59,16 @@ Linear Cone Programs
                           & z \succeq 0.
         \end{array}
    
-    The primal variables are :math:`x` and :math:`s`.  The dual variables  
-    are :math:`y`, :math:`z`.  The inequalities are interpreted as 
-    :math:`s \in C`, :math:`z\in C`, where :math:`C` is a cone defined as 
-    a Cartesian product of a nonnegative orthant, a number of second-order
-    cones, and a number of positive semidefinite cones:
+    The primal variables are :math:`x \in \mathbf{R}^n` and
+    :math:`s \in C`.  The dual variables are :math:`y \in \mathbf{R}^p` and
+    :math:`z \in C`.  Here :math:`n` is the length of ``c`` and :math:`p` is
+    the number of rows of ``A``.  The vectors :math:`x` and :math:`y` have no
+    sign constraints.  The inequalities :math:`s \succeq 0` and
+    :math:`z \succeq 0` mean :math:`s \in C` and :math:`z \in C`, where
+    :math:`C` is a cone defined as a Cartesian product of a nonnegative
+    orthant, a number of second-order cones, and a number of positive
+    semidefinite cones.  Each of these cones is self-dual, so :math:`C` is
+    self-dual, and the primal and dual inequalities use the same cone:
 
     .. math::
 
@@ -400,11 +405,16 @@ Quadratic Cone Programs
                           & z \succeq 0.
         \end{array}
 
-    The primal variables are :math:`x` and the slack variable :math:`s`.  
-    The dual variables are :math:`y` and :math:`z`.  The inequalities are
-    interpreted as :math:`s \in C`, :math:`z\in C`, where :math:`C` is a 
-    cone defined as a Cartesian product of a nonnegative orthant, a number
-    of second-order cones, and a number of positive semidefinite cones:
+    The primal variables are :math:`x \in \mathbf{R}^n` and the slack variable
+    :math:`s \in C`.  The dual variables are :math:`y \in \mathbf{R}^p` and
+    :math:`z \in C`.  Here :math:`n` is the length of ``q`` and :math:`p` is
+    the number of rows of ``A``.  The vectors :math:`x` and :math:`y` have no
+    sign constraints.  The inequalities :math:`s \succeq 0` and
+    :math:`z \succeq 0` mean :math:`s \in C` and :math:`z \in C`, where
+    :math:`C` is a cone defined as a Cartesian product of a nonnegative
+    orthant, a number of second-order cones, and a number of positive
+    semidefinite cones.  Each of these cones is self-dual, so :math:`C` is
+    self-dual, and the primal and dual inequalities use the same cone:
 
     .. math::
 
@@ -597,6 +607,49 @@ with
 [ 7.26e-01]
 [ 6.18e-01]
 [ 3.03e-01]
+
+The variable ``x`` is always a vector.  To optimize over a symmetric matrix
+:math:`X` of order :math:`t`, use its :math:`t(t+1)/2` lower triangular
+entries as the variables.  The block of ``G`` for the constraint
+:math:`X \succeq 0` still has :math:`t^2` rows, one for each entry of
+:math:`X` in column major order.  The rows for the strictly upper triangular
+entries are not accessed and can be zero.
+
+As an example, we compute the projection of a symmetric matrix on the set of
+correlation matrices of order two:
+
+.. math::
+
+    \begin{array}{ll}
+    \mbox{minimize}   & (1/2) \|X - B\|_F^2 \\
+    \mbox{subject to} & X_{11} = X_{22} = 1 \\
+                      & X \succeq 0
+    \end{array}
+    \qquad \mbox{with} \qquad
+    B = \left[ \begin{array}{rr} 1 & -2 \\ -2 & 1 \end{array} \right].
+
+The variable is :math:`x = (X_{11}, X_{21}, X_{22})`.  The entry
+:math:`X_{21}` appears twice in :math:`X`, so its coefficients in ``P`` and
+``q`` are doubled.
+
+>>> from kvxopt import matrix, solvers
+>>> B = matrix([[1.0, -2.0], [-2.0, 1.0]])
+>>> w = matrix([1.0, 2.0, 1.0])
+>>> P = matrix(0.0, (3,3))
+>>> P[::4] = w
+>>> q = matrix([-w[0]*B[0,0], -w[1]*B[1,0], -w[2]*B[1,1]])
+>>> G = matrix([[-1.0,  0.0,  0.0,  0.0],
+...             [ 0.0, -1.0,  0.0,  0.0],
+...             [ 0.0,  0.0,  0.0, -1.0]])
+>>> h = matrix(0.0, (4,1))
+>>> dims = {'l': 0, 'q': [], 's': [2]}
+>>> A = matrix([[1.0, 0.0], [0.0, 0.0], [0.0, 1.0]])
+>>> b = matrix([1.0, 1.0])
+>>> x = solvers.coneqp(P, q, G, h, dims, A, b)['x']
+>>> X = matrix([x[0], x[1], x[1], x[2]], (2,2))
+>>> print(X)
+[ 1.00e+00 -1.00e+00]
+[-1.00e+00  1.00e+00]
 
 
 .. _s-lpsolver:
@@ -1946,7 +1999,10 @@ libraries.
     :func:`lp <kvxopt.solvers.lp>` with the ``solver`` option set to 
     :const:`'glpk'` uses the 
     simplex algorithm in `GLPK (GNU Linear Programming Kit) 
-    <http://www.gnu.org/software/glpk/glpk.html>`_.
+    <http://www.gnu.org/software/glpk/glpk.html>`_.  The module
+    :mod:`kvxopt.glpk` also has the functions
+    :func:`lp <kvxopt.glpk.lp>` and :func:`ilp <kvxopt.glpk.ilp>`, described
+    below, which call the simplex and the mixed integer solvers directly.
 
 **MOSEK** 
     :func:`lp <kvxopt.solvers.lp>`, :func:`socp <kvxopt.solvers.socp>`,
@@ -1959,8 +2015,164 @@ libraries.
     :const:`'dsdp'` uses 
     the `DSDP5.8 <http://www-unix.mcs.anl.gov/DSDP>`_.  
 
-GLPK, MOSEK and DSDP are not included in the kvxopt distribution and 
-need to be installed separately.  
+The kvxopt wheels on PyPI include GLPK.  MOSEK and DSDP need to be installed
+separately.  A build of kvxopt from source includes the GLPK and DSDP
+interfaces only if they are enabled in the build.
+
+.. function:: kvxopt.glpk.lp(c, G, h[, A, b[, options]])
+
+    Solves the pair of primal and dual linear programs
+
+    .. math::
+
+        \begin{array}[t]{ll}
+        \mbox{minimize}   & c^T x \\
+        \mbox{subject to} & G x \preceq h \\
+                          & Ax = b
+        \end{array}
+        \qquad\qquad
+        \begin{array}[t]{ll}
+        \mbox{maximize}   & -h^T z - b^T y \\
+        \mbox{subject to} & G^T z + A^T y + c = 0 \\
+                          & z \succeq 0
+        \end{array}
+
+    with the simplex algorithm of GLPK.
+
+    ``c``, ``h`` and ``b`` are real single-column dense matrices.  ``G`` and
+    ``A`` are real dense or sparse matrices.  ``G`` must have at least one
+    row.  ``A`` and ``b`` must be given together; the default value of both is
+    :const:`None`, meaning that there are no equality constraints.
+
+    ``options`` is a dictionary with GLPK control parameters; see below.
+
+    The function returns a tuple ``(status, x, z, y)``, or
+    ``(status, x, z)`` if ``A`` is omitted or :const:`None`.  The possible
+    values of ``status`` are :const:`'optimal'`,
+    :const:`'primal infeasible'`, :const:`'dual infeasible'` and
+    :const:`'unknown'`.  If ``status`` is :const:`'optimal'`, ``x``, ``z``
+    and ``y`` are the primal and dual optimal solutions.  Otherwise they are
+    :const:`None`.
+
+.. function:: kvxopt.glpk.ilp(c, G, h[, A, b[, I[, B[, options]]]])
+
+    Solves the mixed integer linear program
+
+    .. math::
+
+        \begin{array}{ll}
+        \mbox{minimize}   & c^T x \\
+        \mbox{subject to} & G x \preceq h \\
+                          & Ax = b \\
+                          & x_k \in \mathbf{Z}, \quad k \in I \\
+                          & x_k \in \{0, 1\}, \quad k \in B
+        \end{array}
+
+    with the branch-and-cut algorithm of GLPK.
+
+    ``c``, ``G``, ``h``, ``A``, ``b`` and ``options`` have the same meaning as
+    in :func:`kvxopt.glpk.lp`.  ``I`` and ``B`` are Python sets with the
+    indices of the integer and of the binary variables.  By default both are
+    empty.  A list or :const:`None` is not accepted.
+
+    The function returns a tuple ``(status, x)``.  The possible values of
+    ``status`` are:
+
+    :const:`'optimal'`
+        ``x`` is an optimal solution.
+
+    :const:`'feasible'`
+        ``x`` satisfies the constraints, but the solver stopped before it
+        proved that ``x`` is optimal, for example because it reached the time
+        limit ``tm_lim`` or the tolerance ``mip_gap``.
+
+    :const:`'undefined'`
+        The solver stopped before it found a feasible point, for example
+        because it reached the time limit.  ``x`` is a matrix, but its value
+        has no meaning.
+
+    :const:`'infeasible problem'`, :const:`'LP relaxation is primal infeasible'`
+        The problem is infeasible.  The presolver also reports the second
+        value for some problems in which only the integer constraints cannot
+        be satisfied.  ``x`` is :const:`None`.
+
+    :const:`'LP relaxation is dual infeasible'`
+        The problem without the integer constraints has no dual feasible
+        solution.  ``x`` is :const:`None`.
+
+    :const:`'invalid MIP formulation'`, :const:`'solver failure'`, :const:`'unknown'`
+        The solver failed.  ``x`` is :const:`None`.
+
+As an example, we solve the LP
+
+.. math::
+
+    \begin{array}{ll}
+    \mbox{minimize}   & -5x_1 - 4x_2 \\
+    \mbox{subject to} & 6x_1 + 4x_2 \leq 24 \\
+                      & x_1 + 2x_2 \leq 6 \\
+                      & x_1 \geq 0, \quad x_2 \geq 0
+    \end{array}
+
+and then the same problem with integer variables.
+
+>>> from kvxopt import matrix, glpk
+>>> c = matrix([-5., -4.])
+>>> G = matrix([[6., 1., -1., 0.], [4., 2., 0., -1.]])
+>>> h = matrix([24., 6., 0., 0.])
+>>> opts = {'msg_lev': 'GLP_MSG_OFF'}
+>>> status, x, z = glpk.lp(c, G, h, options = opts)
+>>> print(x)
+[ 3.00e+00]
+[ 1.50e+00]
+<BLANKLINE>
+>>> status, x = glpk.ilp(c, G, h, I = {0, 1}, options = opts)
+>>> print(status)
+optimal
+>>> print(x)
+[ 4.00e+00]
+[ 0.00e+00]
+
+The GLPK control parameters are read from the argument ``options`` or, if it
+is omitted, from the dictionary ``kvxopt.glpk.options``, which is empty by
+default.  The two dictionaries are not combined.  The keys are the names of
+the parameters in the GLPK documentation.  The values are integers, floats,
+or strings with the names of GLPK constants, such as
+:const:`'GLP_MSG_OFF'`.  A key that is not recognized is ignored, and a value
+of the wrong type is replaced by the default value with a warning.  The
+following parameters are the most useful.
+
+``'msg_lev'``
+    level of the screen output: :const:`'GLP_MSG_OFF'`,
+    :const:`'GLP_MSG_ERR'`, :const:`'GLP_MSG_ON'` or
+    :const:`'GLP_MSG_ALL'` (default: :const:`'GLP_MSG_ALL'`).
+
+``'tm_lim'``
+    time limit in milliseconds, a nonnegative integer (default: no limit).
+    When :func:`lp <kvxopt.glpk.lp>` reaches the limit, it returns
+    :const:`'unknown'`.  When :func:`ilp <kvxopt.glpk.ilp>` reaches it, it
+    returns the best solution found so far with the status
+    :const:`'feasible'`, or the status :const:`'undefined'` if it has none.
+
+``'it_lim'``
+    maximum number of simplex iterations, a nonnegative integer (default: no
+    limit).  Only for :func:`lp <kvxopt.glpk.lp>`.
+
+``'mip_gap'``
+    relative gap at which the solver stops, a nonnegative float (default:
+    :const:`0.0`).  Only for :func:`ilp <kvxopt.glpk.ilp>`.
+
+``'presolve'``
+    :const:`'GLP_ON'` or :const:`'GLP_OFF'` (default: :const:`'GLP_OFF'`).
+    Only for :func:`lp <kvxopt.glpk.lp>`.  The function
+    :func:`ilp <kvxopt.glpk.ilp>` always uses the presolver, and gives a
+    warning if this parameter is :const:`'GLP_OFF'`.
+
+.. warning::
+
+    The range of the values is not checked.  GLPK terminates the Python
+    process when a parameter is out of range, for example when ``'tm_lim'`` is
+    negative.
 
 
 .. _s-parameters:
@@ -1997,6 +2209,33 @@ adding entries with the following key values.
     number of iterative refinement steps when solving KKT equations 
     (default: :const:`0` if the problem has no second-order cone or matrix 
     inequality constraints; :const:`1` otherwise).
+
+:const:`'kktreg'`
+    :const:`None` or a nonnegative number (default: :const:`None`).  With a
+    positive value and the argument ``kktsolver = 'ldl'``, the solver adds
+    this number to the first :math:`n` diagonal entries of the KKT matrix and
+    subtracts it from the others.  The matrix is then nonsingular even if the
+    rank conditions of :func:`conelp <kvxopt.solvers.conelp>` and
+    :func:`coneqp <kvxopt.solvers.coneqp>` do not hold.  The other KKT solvers
+    do not use the regularization, so set this parameter only together with
+    ``kktsolver = 'ldl'``.
+
+For example, the equality constraints of the following problem are redundant,
+so :math:`\mathbf{rank}(A) < p`.  Without :const:`'kktreg'`,
+:func:`coneqp` raises a :exc:`ValueError`.
+
+>>> from kvxopt import matrix, solvers
+>>> P = matrix([[1.0, 0.0], [0.0, 1.0]])
+>>> q = matrix([1.0, 1.0])
+>>> G = matrix([[-1.0, 0.0], [0.0, -1.0]])
+>>> h = matrix([0.0, 0.0])
+>>> A = matrix([[1.0, 2.0], [1.0, 2.0]])
+>>> b = matrix([1.0, 2.0])
+>>> sol = solvers.coneqp(P, q, G, h, A = A, b = b, kktsolver = 'ldl',
+...     options = {'kktreg': 1e-9})
+>>> print(sol['x'])
+[ 5.00e-01]
+[ 5.00e-01]
 
 For example the command
 
@@ -2054,7 +2293,7 @@ It returns with status :const:`'dual infeasible'` if
     \frac{\|Ax\|_2}{\max\{1, \|b\|_2\}} \leq \epsilon_\mathrm{feas}, 
     \qquad c^Tx = -1.
 
-The functions :func:`lp <kvxopt.solvers.lp`, 
+The functions :func:`lp <kvxopt.solvers.lp>`, 
 :func:`socp <kvxopt.solvers.socp>` and 
 :func:`sdp <kvxopt.solvers.sdp>` call :func:`conelp` 
 and hence use the same stopping criteria.
@@ -2110,7 +2349,9 @@ The control parameters listed in the GLPK documentation are set
 to their default values and can be customized by making an entry
 in :attr:`solvers.options['glpk']`.  The entry must be a 
 dictionary in which the key/value pairs are GLPK parameter names 
-and values.  For example, the command 
+and values, as described in the section :ref:`s-external`.  If there is no
+such entry, the parameters in ``kvxopt.glpk.options`` are used.  For example,
+the command 
 
 >>> from kvxopt import solvers 
 >>> solvers.options['glpk'] = {'msg_lev' : 'GLP_MSG_OFF'}
