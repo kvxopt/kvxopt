@@ -117,14 +117,12 @@ jobs:
       build_commit: ${{ needs.config.outputs.build_commit }}
       scm_version: ${{ needs.config.outputs.scm_version }}
 
+  # On pull requests, CircleCI builds these wheels and reports its own check.
   build_wheels_macos:
     name: Build wheels (macOS)
     needs: config
-    if: ${{ github.event_name == 'release' || github.event_name == 'pull_request' || (github.event_name == 'push' && (github.ref_name == 'master' || github.ref_type == 'tag')) }}
+    if: ${{ github.event_name == 'release' || (github.event_name == 'push' && (github.ref_name == 'master' || github.ref_type == 'tag')) }}
     uses: ./.github/workflows/build_wheels_macos.yml
-    with:
-      build_commit: ${{ needs.config.outputs.build_commit }}
-      scm_version: ${{ needs.config.outputs.scm_version }}
 
   build_wheels_windows:
     name: Build wheels (Windows)
