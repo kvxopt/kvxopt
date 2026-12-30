@@ -138,6 +138,10 @@ class TestLPBounds(unittest.TestCase):
             primalstart = sol, dualstart = sol)
         self.check(again)
         self.assertLess(again['iterations'], sol['iterations'])
+        # modeling.op.solve() uses the name 'default'
+        for start in ({'primalstart': sol}, {'dualstart': sol}):
+            self.check(self.lp(self.c, self.G, self.h, lb = self.lb,
+                ub = self.ub, solver = 'default', **start))
 
     def test_invalid(self):
         def lp(**kwargs): return self.lp(self.c, self.G, self.h, **kwargs)

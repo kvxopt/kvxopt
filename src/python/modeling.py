@@ -2939,16 +2939,16 @@ def _mpsfree(s, section, variables):
     """
     Returns the fields 1-6 of a data line of a free-format MPS file, as 
     a list of strings.  The label of the vector in the RHS, RANGES and 
-    BOUNDS sections is optional.
+    BOUNDS sections is optional.  The label of a column can be omitted if 
+    it is the same as in the previous line.
     """
 
     t = s.split()
     n = len(t)
+    if section in ('ROWS', 'BOUNDS'): t[0] = t[0].upper()
     if section == 'ROWS':
         if n == 2: return t + 4*['']
-    elif section == 'COLUMNS':
-        if n in (3,5): return [''] + t + (5-n)*['']
-    elif section in ('RHS', 'RANGES'):
+    elif section in ('COLUMNS', 'RHS', 'RANGES'):
         if n in (2,4): return ['', ''] + t + (4-n)*['']
         if n in (3,5): return [''] + t + (5-n)*['']
     elif section == 'BOUNDS':

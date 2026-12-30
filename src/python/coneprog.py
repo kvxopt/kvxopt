@@ -3096,18 +3096,17 @@ def _lp_bounds(c, G, h, A, b, lb, ub, kktsolver, solver, primalstart,
     inf = float('inf')
     m, n = G.size
 
-    def bound(v, name, default):
-        # default is the value that means 'no bound'
+    def bound(v, name, nobound):
         if v is None:
-            return matrix(default, (n,1))
+            return matrix(nobound, (n,1))
         if isinstance(v, (int,long,float)) and not isinstance(v, bool):
             v = matrix(float(v), (n,1))
         if not isinstance(v, matrix) or v.typecode != 'd' or v.size != (n,1):
             raise TypeError("'%s' must be a number or a dense 'd' matrix "\
                 "of size (%d,1)" %(name, n))
-        if [ a for a in v if a != a or a == -default ]:
+        if [ a for a in v if a != a or a == -nobound ]:
             raise ValueError("'%s' has an entry that is nan or %s"
-                %(name, -default))
+                %(name, -nobound))
         return v
 
     lb, ub = bound(lb, 'lb', -inf), bound(ub, 'ub', inf)
@@ -3135,10 +3134,12 @@ def _lp_bounds(c, G, h, A, b, lb, ub, kktsolver, solver, primalstart,
             G = sparse([G, B])
     h = stack(h, -lb, ub)
 
-    if solver is None and primalstart:
+    # Only conelp() uses the starting points; see the solvers in lp().
+    default = solver not in ('glpk', 'osqp', 'gurobi', 'mosek')
+    if default and primalstart:
         primalstart = dict(primalstart, s = stack(primalstart['s'],
             primalstart['slb'], primalstart['sub']))
-    if solver is None and dualstart:
+    if default and dualstart:
         dualstart = dict(dualstart, z = stack(dualstart['z'],
             dualstart['zlb'], dualstart['zub']))
 

@@ -118,11 +118,21 @@ class TestMPS(unittest.TestCase):
             self.assertEqual(lp.name, 'TESTPROB')
             self.check_testprob(lp)
         # tabs, and no labels for the RHS and BOUNDS vectors
-        text = TESTPROB.replace(' RHS1', '').replace(' BND1', '')
-        text = text.replace(' RHS1 LIM1', ' LIM1')
-        text = '\n'.join('\t' + '\t'.join(l.split()) if l[:1] == ' ' else l
-            for l in text.replace('\nLIM1', '\n LIM1').split('\n'))
-        self.check_testprob(self.read(text.replace('\nMYEQN', '\n MYEQN')))
+        text = TESTPROB.replace(' RHS1 ', ' ').replace(' BND1 ', ' ')
+        self.assertNotEqual(text, TESTPROB)
+        self.check_testprob(self.read(text))
+        self.check_testprob(self.read(text.replace(' ', '\t')))
+
+    def test_free_continuation(self):
+        # repeated column labels can be omitted, and codes can be lowercase
+        text = TESTPROB
+        for old, new in ((' XONE LIM2 1', ' LIM2 1'), 
+            (' ZTHREE COST 9 LIM2 1\n ZTHREE MYEQN 1', 
+                ' ZTHREE COST 9\n LIM2 1 MYEQN 1'),
+            (' L LIM1', ' l LIM1'), (' UP BND1 XONE', ' up BND1 XONE')):
+            self.assertIn(old, text)
+            text = text.replace(old, new)
+        self.check_testprob(self.read(text))
 
     def test_free_long_names(self):
         # names as in CVXOPT issue 208
@@ -173,8 +183,10 @@ class TestMPS(unittest.TestCase):
             self.assertAlmostEqual(x['X 1'], 2.0, places=4)
             self.assertAlmostEqual(x['X 2'], 1.0, places=4)
         # text between the fields, which only the fixed format ignores
-        self.solve(self.read(text.replace('ROW 1               3.0', 
-            'ROW 1   ##          3.0')))
+        line = col %('MY RHS','ROW 1','3.0','','')
+        self.assertIn(line, text)
+        lp = self.read(text.replace(line, line[:22] + '##' + line[24:]))
+        self.assertAlmostEqual(self.solve(lp)[0], 4.0, places=4)
         with self.assertRaises(ValueError):
             self.read(text, format='free')
 
@@ -206,7 +218,8 @@ class TestMPS(unittest.TestCase):
             ('BOUNDS', 'QUADOBJ\n XONE XONE 1\nBOUNDS', SyntaxError),
             (' XONE LIM2 1\n', " M 'MARKER' 'INTORG'\n XONE LIM2 1\n", 
                 ValueError),
-            (' XONE LIM2 1\n', ' XONE LIM2\n', ValueError),
+            (' XONE LIM2 1\n', ' XONE LIM2\n', KeyError),
+            (' XONE LIM2 1\n', ' XONE\n', ValueError),
             ('ENDATA\n', '', SyntaxError)):
             self.assertIn(old, TESTPROB)
             for kwargs in ({}, {'format': 'free'}):

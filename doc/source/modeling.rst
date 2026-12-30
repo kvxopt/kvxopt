@@ -633,7 +633,9 @@ files in
     In a file in *fixed* format, the fields are found by their column 
     positions, and names have at most 8 characters and may contain spaces.
     In a file in *free* format, the fields are separated by blanks, and 
-    names can have any length but cannot contain spaces.  The argument 
+    names can have any length but cannot contain spaces.  A column name 
+    that is the same as in the previous line, and the names of the righthand 
+    side, bound and range vectors, can be omitted.  The argument 
     ``format`` is :const:`'fixed'`, :const:`'free'` or :const:`'auto'`.  
     With the default value, the file is read in fixed format if every line 
     fits the columns of that format, and in free format otherwise.
