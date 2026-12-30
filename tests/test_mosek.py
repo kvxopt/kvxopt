@@ -54,5 +54,32 @@ class TestMOSEK(unittest.TestCase):
         msk.lp(c, G, h, options={msk.mosek.iparam.log: 1})
         solvers.lp(c, G, h, solver='mosek', options={'mosek':{msk.mosek.iparam.log: 1}})
 
+    def test_parameter_names(self):
+        # Does not need a license.
+        from kvxopt import msk
+        mosek = msk.mosek
+        with mosek.Env() as env, env.Task(0, 0) as task:
+            msk._set_options(task, {
+                mosek.iparam.log: 3,
+                mosek.dparam.optimizer_max_time: 10.0,
+                'MSK_IPAR_INTPNT_MAX_ITERATIONS': 7,
+                'MSK_IPAR_PRESOLVE_USE': 'MSK_PRESOLVE_MODE_OFF',
+                'MSK_DPAR_INTPNT_TOL_PFEAS': 1e-6,
+                'MSK_SPAR_DATA_FILE_NAME': 'name'})
+            self.assertEqual(task.getintparam(mosek.iparam.log), 3)
+            self.assertEqual(
+                task.getdouparam(mosek.dparam.optimizer_max_time), 10.0)
+            self.assertEqual(
+                task.getintparam(mosek.iparam.intpnt_max_iterations), 7)
+            self.assertEqual(task.getintparam(mosek.iparam.presolve_use),
+                mosek.presolvemode.off)
+            self.assertEqual(
+                task.getdouparam(mosek.dparam.intpnt_tol_pfeas), 1e-6)
+            self.assertEqual(
+                task.getstrparam(mosek.sparam.data_file_name)[-1], 'name')
+            for options in ({'log': 0}, {'MSK_SPAR_DATA_FILE_NAME': 1}):
+                with self.assertRaises(ValueError):
+                    msk._set_options(task, options)
+
 if __name__ == '__main__':
     unittest.main()

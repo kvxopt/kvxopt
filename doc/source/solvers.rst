@@ -741,7 +741,7 @@ Problems with Linear Objectives
 Geometric Programming
 =====================
 
-.. function:: kvxopt.solvers.gp(K, F, g[, G, h[, A, b]])
+.. function:: kvxopt.solvers.gp(K, F, g[, G, h[, A, b[, kktsolver]]])
 
     Solves a geometric program in convex form
 
@@ -832,6 +832,15 @@ Geometric Programming
               \end{array} \right] \right) = n,
 
     for all :math:`x` and all positive :math:`z`.
+
+    The last condition does not hold if, for example, the columns of ``F``
+    are linearly dependent and there are no other constraints.  By default,
+    if the KKT matrix is singular, :func:`gp` makes a second attempt with
+    ``kktsolver`` equal to :const:`'ldl'` and the regularization parameter
+    ``solvers.options['kktreg']``, or :const:`1e-9` if this parameter is not
+    specified.  If the second attempt does not find an optimal solution
+    either, the outcome of the first one is reported.  There is no second
+    attempt if ``kktsolver`` is specified or if ``kktreg`` is zero.
 
 As an example, we solve the small GP of section 2.4 of the paper
 `A Tutorial on Geometric Programming
@@ -1260,6 +1269,10 @@ adding entries with the following key values.
 :const:`'refinement'`
     number of iterative refinement steps when solving KKT equations
     (default: :const:`1`).
+
+The output dictionaries of :func:`cp`, :func:`cpl` and :func:`gp` also have
+the entries :const:`'iterations'`, the number of iterations, and
+:const:`'solve time'`, the time spent in the call, in seconds.
 
 For example the command
 
