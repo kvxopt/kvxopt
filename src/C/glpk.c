@@ -346,6 +346,25 @@ static PyObject *simplex(PyObject *self, PyObject *args, PyObject *kwrds)
     if (param != opts)
         Py_DECREF(param);
 
+    /* GLPK aborts the process if one of these parameters is out of range. */
+    if (smcp.tm_lim < 0 || smcp.out_frq < 0 || smcp.out_dly < 0 ||
+        smcp.it_lim < 0) {
+        PyErr_SetString(PyExc_ValueError, "glpk.options 'it_lim', 'tm_lim', "
+            "'out_frq' and 'out_dly' must be nonnegative");
+        Py_XDECREF(t);
+        glp_delete_prob(lp);
+        return NULL;
+    }
+    if (!(0.0 < smcp.tol_bnd && smcp.tol_bnd < 1.0) ||
+        !(0.0 < smcp.tol_dj && smcp.tol_dj < 1.0) ||
+        !(0.0 < smcp.tol_piv && smcp.tol_piv < 1.0)) {
+        PyErr_SetString(PyExc_ValueError, "glpk.options 'tol_bnd', 'tol_dj' "
+            "and 'tol_piv' must be between 0 and 1");
+        Py_XDECREF(t);
+        glp_delete_prob(lp);
+        return NULL;
+    }
+
     switch (glp_simplex(lp, &smcp)){
 
         case 0:
@@ -858,6 +877,39 @@ static PyObject *integer(PyObject *self, PyObject *args,
 
     if (param != opts)
         Py_DECREF(param);
+
+    /* GLPK aborts the process if one of these parameters is out of range. */
+    if (iocp.tm_lim < 0 || iocp.out_frq < 0 || iocp.out_dly < 0) {
+        PyErr_SetString(PyExc_ValueError, "glpk.options 'tm_lim', 'out_frq' "
+            "and 'out_dly' must be nonnegative");
+        Py_XDECREF(t);
+        glp_delete_prob(lp);
+        return NULL;
+    }
+    if (!(0.0 < iocp.tol_int && iocp.tol_int < 1.0) ||
+        !(0.0 < iocp.tol_obj && iocp.tol_obj < 1.0)) {
+        PyErr_SetString(PyExc_ValueError, "glpk.options 'tol_int' and "
+            "'tol_obj' must be between 0 and 1");
+        Py_XDECREF(t);
+        glp_delete_prob(lp);
+        return NULL;
+    }
+#if (GLP_MAJOR_VERSION >= 4 && GLP_MINOR_VERSION >= 35) || GLP_MAJOR_VERSION >= 5
+    if (!(iocp.mip_gap >= 0.0)) {
+        PyErr_SetString(PyExc_ValueError,
+            "glpk.options 'mip_gap' must be nonnegative");
+        Py_XDECREF(t);
+        glp_delete_prob(lp);
+        return NULL;
+    }
+    if (iocp.cb_size < 0 || iocp.cb_size > 256) {
+        PyErr_SetString(PyExc_ValueError,
+            "glpk.options 'cb_size' must be between 0 and 256");
+        Py_XDECREF(t);
+        glp_delete_prob(lp);
+        return NULL;
+    }
+#endif
 #if (GLP_MAJOR_VERSION >= 4 && GLP_MINOR_VERSION >= 35) || GLP_MAJOR_VERSION >= 5
     iocp.presolve = GLP_ON;
 #endif

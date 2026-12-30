@@ -161,6 +161,23 @@ class TestOSQP(unittest.TestCase):
         self.assertIsNotNone(sol['x'])
         self.assertEqual(len(sol['x']), 2)
 
+    def test_qp_lower_triangle(self):
+        """Only the lower triangular part of P is referenced by solvers.qp"""
+        from kvxopt import solvers, matrix, sparse
+
+        full = matrix([[2., 1.], [1., 2.]])
+        lower = matrix([[2., 1.], [0., 2.]])
+        q = matrix([-3., 1.])
+        G = matrix([[1., -1., 0., 0.], [0., 0., 1., -1.]])
+        h = matrix(5., (4, 1))
+        for P in (full, lower, sparse(full), sparse(lower)):
+            sol = solvers.qp(P, q, G, h, solver='osqp',
+                             options={'osqp': self.opts})
+            self.assertEqual(sol['status'], 'optimal')
+            self.assertAlmostEqual(sol['x'][0], 7. / 3., 3)
+            self.assertAlmostEqual(sol['x'][1], -5. / 3., 3)
+            self.assertAlmostEqual(sol['primal objective'], -13. / 3., 3)
+
     def test_primal_infeasible(self):
         from kvxopt import solvers, matrix, sparse
         # x <= 0, x >= 1 and  x1 + x2 = 3, x <= 1

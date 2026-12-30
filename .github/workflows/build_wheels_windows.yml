@@ -3,6 +3,14 @@ name: Build wheels (Windows)
 on:
   workflow_call:
     inputs:
+      full:
+        description: Build every wheel instead of the minimal set
+        required: true
+        type: boolean
+      build:
+        description: Value of CIBW_BUILD
+        required: true
+        type: string
       build_commit:
         required: true
         type: string
@@ -17,8 +25,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # Two jobs with half of the Python versions each.
-        python: [ "cp311-* cp312-* cp313-*", "cp314-* cp314t-* cp315-* cp315t-*" ]
+        # To build every wheel, two jobs with half of the Python versions each.
+        python: ${{ fromJSON(inputs.full && '["cp311-* cp312-* cp313-*", "cp314-* cp314t-* cp315-* cp315t-*"]' || format('["{0}"]', inputs.build)) }}
         include:
           - os: windows-latest
             platform: windows
@@ -65,7 +73,6 @@ jobs:
         uses: pypa/cibuildwheel@v4.4.0
         env:
           CIBW_ARCHS_WINDOWS: ${{ matrix.arch }}
-          # GIL-enabled cp311–cp315 and free-threaded cp314t/cp315t.
           CIBW_BUILD: ${{ matrix.python }}
           SETUPTOOLS_SCM_PRETEND_VERSION: ${{ inputs.scm_version }}
 

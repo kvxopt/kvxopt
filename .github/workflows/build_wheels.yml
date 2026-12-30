@@ -1,8 +1,11 @@
 name: Build wheels
 
+# Tags and packaging changes build every wheel, and any other change a minimal set:
+# see .ci/scripts/select_wheels.sh. Tags are published on PyPI, except release
+# candidates (v1.2.3rc1), which rehearse a release without publishing anything.
 on:
   push:
-    branches: [ master, dev ]
+    branches: [ master ]
     tags:
       - "*"
   pull_request:
@@ -22,49 +25,54 @@ jobs:
     outputs:
       build_commit: ${{ steps.config.outputs.build_commit }}
       scm_version: ${{ steps.config.outputs.scm_version }}
-      upload_test_pypi: ${{ steps.config.outputs.upload_test_pypi }}
+      scope: ${{ steps.wheels.outputs.scope }}
+      build: ${{ steps.wheels.outputs.build }}
       upload_official_pypi: ${{ steps.config.outputs.upload_official_pypi }}
     steps:
+      - name: Checkout kvxopt source
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+
+      # The first parent of HEAD is the base of a pull request, because GitHub checks
+      # out its merge commit, and the previous commit of master.
+      - name: Select the wheels
+        id: wheels
+        run: |
+          if [[ "${GITHUB_EVENT_NAME}" == "release" || "${GITHUB_REF_TYPE}" == "tag" ]]; then
+            selection=$(bash .ci/scripts/select_wheels.sh tag)
+          else
+            selection=$(bash .ci/scripts/select_wheels.sh HEAD^1)
+          fi
+          echo "${selection}" | tee -a "$GITHUB_OUTPUT"
+
       - name: Load and set configuration
         id: config
         shell: bash
         run: |
-          if [[ "${GITHUB_EVENT_NAME}" == "release" ]]; then
-            BUILD_COMMIT="${GITHUB_REF_NAME}"
+          BUILD_COMMIT="${GITHUB_REF_NAME}"
+          SCM_VERSION=""
+          UPLOAD_TO_OFFI_PYPI=0
+          if [[ "${GITHUB_EVENT_NAME}" == "release" || "${GITHUB_REF_TYPE}" == "tag" ]]; then
             SCM_VERSION="${GITHUB_REF_NAME}"
-            UPLOAD_TO_TEST_PYPI=0
-            UPLOAD_TO_OFFI_PYPI=1
-          elif [[ "${GITHUB_REF_TYPE}" == "tag" ]]; then
-            BUILD_COMMIT="${GITHUB_REF_NAME}"
-            SCM_VERSION="${GITHUB_REF_NAME}"
-            UPLOAD_TO_TEST_PYPI=0
-            UPLOAD_TO_OFFI_PYPI=1
-          elif [[ "${GITHUB_REF_NAME}" == "master" ]]; then
-            BUILD_COMMIT="master"
-            SCM_VERSION=""
-            UPLOAD_TO_TEST_PYPI=1
-            UPLOAD_TO_OFFI_PYPI=0
-          else
-            BUILD_COMMIT="${GITHUB_REF_NAME}"
-            SCM_VERSION=""
-            UPLOAD_TO_TEST_PYPI=0
-            UPLOAD_TO_OFFI_PYPI=0
+            if [[ ! "${GITHUB_REF_NAME,,}" =~ rc[0-9]*$ ]]; then
+              UPLOAD_TO_OFFI_PYPI=1
+            fi
           fi
 
           echo "build_commit=${BUILD_COMMIT}" >> $GITHUB_OUTPUT
           echo "scm_version=${SCM_VERSION}" >> $GITHUB_OUTPUT
-          echo "upload_test_pypi=${UPLOAD_TO_TEST_PYPI}" >> $GITHUB_OUTPUT
           echo "upload_official_pypi=${UPLOAD_TO_OFFI_PYPI}" >> $GITHUB_OUTPUT
 
           echo "Build commit: ${BUILD_COMMIT}"
           echo "SCM Pretend Version: ${SCM_VERSION}"
-          echo "Upload to TestPyPI: ${UPLOAD_TO_TEST_PYPI}"
           echo "Upload to PyPI: ${UPLOAD_TO_OFFI_PYPI}"
 
   create_release:
     name: Create GitHub release
+    needs: config
     runs-on: ubuntu-latest
-    if: ${{ github.event_name == 'push' && github.ref_type == 'tag' }}
+    if: ${{ github.event_name == 'push' && needs.config.outputs.upload_official_pypi == '1' }}
     permissions:
       contents: write
     steps:
@@ -76,9 +84,9 @@ jobs:
 
   upload_release_assets:
     name: Upload release assets
-    needs: [build_wheels_linux, build_wheels_macos, build_wheels_windows, build_sdist]
+    needs: [config, build_wheels_linux, build_wheels_macos, build_wheels_windows, build_sdist]
     runs-on: ubuntu-latest
-    if: ${{ github.event_name == 'push' && github.ref_type == 'tag' }}
+    if: ${{ github.event_name == 'push' && needs.config.outputs.upload_official_pypi == '1' }}
     permissions:
       contents: write
     steps:
@@ -111,25 +119,29 @@ jobs:
   build_wheels_linux:
     name: Build wheels (Linux)
     needs: config
-    if: ${{ github.event_name == 'release' || github.event_name == 'pull_request' || (github.event_name == 'push' && (github.ref_name == 'master' || github.ref_type == 'tag')) }}
+    if: ${{ needs.config.outputs.scope != 'none' }}
     uses: ./.github/workflows/build_wheels_linux.yml
     with:
+      full: ${{ needs.config.outputs.scope == 'full' }}
+      build: ${{ needs.config.outputs.build }}
       build_commit: ${{ needs.config.outputs.build_commit }}
       scm_version: ${{ needs.config.outputs.scm_version }}
 
-  # On pull requests, CircleCI builds these wheels and reports its own check.
+  # On pull requests and master, CircleCI builds these wheels and reports its own check.
   build_wheels_macos:
     name: Build wheels (macOS)
     needs: config
-    if: ${{ github.event_name == 'release' || (github.event_name == 'push' && (github.ref_name == 'master' || github.ref_type == 'tag')) }}
+    if: ${{ github.event_name == 'release' || github.ref_type == 'tag' }}
     uses: ./.github/workflows/build_wheels_macos.yml
 
   build_wheels_windows:
     name: Build wheels (Windows)
     needs: config
-    if: ${{ github.event_name == 'release' || github.event_name == 'pull_request' || (github.event_name == 'push' && (github.ref_name == 'master' || github.ref_type == 'tag')) }}
+    if: ${{ needs.config.outputs.scope != 'none' }}
     uses: ./.github/workflows/build_wheels_windows.yml
     with:
+      full: ${{ needs.config.outputs.scope == 'full' }}
+      build: ${{ needs.config.outputs.build }}
       build_commit: ${{ needs.config.outputs.build_commit }}
       scm_version: ${{ needs.config.outputs.scm_version }}
 
@@ -137,7 +149,6 @@ jobs:
     name: Build source distribution
     needs: config
     runs-on: ubuntu-latest
-    if: ${{ github.event_name == 'release' || github.event_name == 'pull_request' || (github.event_name == 'push' && (github.ref_name == 'master' || github.ref_type == 'tag')) }}
     steps:
       - name: Checkout kvxopt source
         if: ${{ github.event_name != 'pull_request' }}
@@ -168,47 +179,6 @@ jobs:
           name: cibw-sdist
           path: dist/*.tar.gz
           retention-days: 7
-
-  upload_test_pypi:
-    name: Upload to TestPyPI
-    needs: [config, build_wheels_linux, build_wheels_macos, build_wheels_windows, build_sdist]
-    runs-on: ubuntu-latest
-    if: >
-      always() &&
-      (needs.build_wheels_linux.result == 'success') &&
-      (needs.build_wheels_macos.result == 'success') &&
-      (needs.build_wheels_windows.result == 'success') &&
-      (needs.build_sdist.result == 'success') &&
-      (needs.config.outputs.upload_test_pypi == '1')
-
-    environment:
-      name: testpypi
-      url: https://test.pypi.org/p/kvxopt
-
-    permissions:
-      id-token: write
-
-    steps:
-      - name: Download all artifacts
-        uses: actions/download-artifact@v4
-        with:
-          pattern: cibw-*
-          path: dist
-          merge-multiple: true
-
-      - name: Display upload info
-        run: |
-          echo "Uploading to TestPyPI:"
-          echo "Build commit: ${{ needs.config.outputs.build_commit }}"
-          echo "Files to upload:"
-          ls -la dist/
-
-      - name: Publish to TestPyPI
-        uses: pypa/gh-action-pypi-publish@release/v1
-        with:
-          repository-url: https://test.pypi.org/legacy/
-          verbose: true
-          skip-existing: true
 
   upload_pypi:
     name: Upload to PyPI
