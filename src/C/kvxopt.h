@@ -47,6 +47,17 @@
 
 #define int_t     Py_ssize_t
 
+/*
+ * Integer type of the SuiteSparse index arrays.  It has the size of int_t but
+ * it can be a different C type (long long instead of long on macOS), so
+ * pointers to int_t need a cast.
+ */
+#if (SIZEOF_INT < SIZEOF_SIZE_T)
+#define ss_int_t  int64_t
+#else
+#define ss_int_t  int32_t
+#endif
+
 #if defined(_MSC_VER)
   #define KVXOPT_THREAD_LOCAL __declspec(thread)
 #elif defined(__STDC_VERSION__) && __STDC_VERSION__ >= 201112L && !defined(__STDC_NO_THREADS__)
@@ -134,7 +145,7 @@ static void **kvxopt_API;
 #define Matrix_New (*(matrix * (*)(int, int, int)) kvxopt_API[0])
 #define Matrix_NewFromMatrix (*(matrix * (*)(matrix *, int)) kvxopt_API[1])
 #define Matrix_NewFromList (*(matrix * (*)(PyObject *, int)) kvxopt_API[2])
-#define Matrix_Check (*(int * (*)(void *)) kvxopt_API[3])
+#define Matrix_Check (*(int (*)(void *)) kvxopt_API[3])
 
 #define SpMatrix_New (*(spmatrix * (*)(int_t, int_t, int_t, int)) kvxopt_API[4])
 #define SpMatrix_NewFromSpMatrix \
@@ -142,7 +153,7 @@ static void **kvxopt_API;
 #define SpMatrix_NewFromIJV \
   (*(spmatrix * (*)(matrix *, matrix *, matrix *, int_t, int_t, int)) \
       kvxopt_API[6])
-#define SpMatrix_Check (*(int * (*)(void *)) kvxopt_API[7])
+#define SpMatrix_Check (*(int (*)(void *)) kvxopt_API[7])
 #define SpMatrix_Trans (*(spmatrix * (*)(spmatrix *)) kvxopt_API[8])
 
 /* Return -1 and set exception on error, 0 on success. */
@@ -193,6 +204,8 @@ import_kvxopt(void)
 #define SP_ID(O)     ((spmatrix *)O)->obj->id
 #define SP_COL(O)    ((spmatrix *)O)->obj->colptr
 #define SP_ROW(O)    ((spmatrix *)O)->obj->rowind
+#define SS_COL(O)    ((ss_int_t *) SP_COL(O))
+#define SS_ROW(O)    ((ss_int_t *) SP_ROW(O))
 #define SP_VAL(O)    ((spmatrix *)O)->obj->values
 #define SP_VALD(O)   ((double *)((spmatrix *)O)->obj->values)
 #ifndef _MSC_VER

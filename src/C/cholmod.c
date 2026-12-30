@@ -222,7 +222,7 @@ static void free_matrix(cholmod_sparse *A)
     CHOL(free_sparse)(&A, &Common);
 }
 
-static void kvxopt_free_cholmod_factor(void *L)
+static void kvxopt_free_cholmod_factor(PyObject *L)
 {
    void *Lptr = PyCapsule_GetPointer(L, PyCapsule_GetName(L));
    if (Lptr) {
@@ -290,7 +290,7 @@ static PyObject* symbolic(PyObject *self, PyObject *args,
     if (uplo != 'U' && uplo != 'L') err_char("uplo", "'L', 'U'");
     if (!(Ac = pack(A, uplo))) return PyErr_NoMemory();
     Py_BEGIN_ALLOW_THREADS
-    L = CHOL(analyze_p)(Ac, P ? MAT_BUFI(P): NULL, NULL, 0, &Common);
+    L = CHOL(analyze_p)(Ac, P ? (ss_int_t *) MAT_BUFI(P) : NULL, NULL, 0, &Common);
     CHOL(free_sparse)(&Ac, &Common);
     Py_END_ALLOW_THREADS
 
@@ -307,7 +307,7 @@ static PyObject* symbolic(PyObject *self, PyObject *args,
     return (PyObject *) PyCapsule_New((void *) L, SP_ID(A)==DOUBLE ?
         (uplo == 'L' ?  descrdFs_L : descrdFs_U) :
         (uplo == 'L' ?  descrzFs_L : descrzFs_U),
-        (PyCapsule_Destructor) &kvxopt_free_cholmod_factor);
+        kvxopt_free_cholmod_factor);
 }
 
 
@@ -688,7 +688,7 @@ static PyObject* linsolve(PyObject *self, PyObject *args,
 
     if (!(Ac = pack(A, uplo))) return PyErr_NoMemory();
     Py_BEGIN_ALLOW_THREADS
-    L = CHOL(analyze_p)(Ac, P ? MAT_BUFI(P): NULL, NULL, 0, &Common);
+    L = CHOL(analyze_p)(Ac, P ? (ss_int_t *) MAT_BUFI(P) : NULL, NULL, 0, &Common);
     Py_END_ALLOW_THREADS
     if (Common.status != CHOLMOD_OK){
         free_matrix(Ac);
@@ -842,7 +842,7 @@ static PyObject* splinsolve(PyObject *self, PyObject *args,
     if (!(Ac = pack(A, uplo))) return PyErr_NoMemory();
 
     Py_BEGIN_ALLOW_THREADS
-    L = CHOL(analyze_p) (Ac, P ? MAT_BUFI(P): NULL, NULL, 0, &Common);
+    L = CHOL(analyze_p) (Ac, P ? (ss_int_t *) MAT_BUFI(P) : NULL, NULL, 0, &Common);
     Py_END_ALLOW_THREADS
     if (Common.status != CHOLMOD_OK){
         CHOL(free_factor)(&L, &Common);

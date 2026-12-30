@@ -1,4 +1,7 @@
+import sys
+import types
 import unittest
+from unittest import mock
 
 class TestMOSEK(unittest.TestCase):
 
@@ -53,6 +56,35 @@ class TestMOSEK(unittest.TestCase):
         msk.lp(c, G, h)
         msk.lp(c, G, h, options={msk.mosek.iparam.log: 1})
         solvers.lp(c, G, h, solver='mosek', options={'mosek':{msk.mosek.iparam.log: 1}})
+
+class TestMOSEK9(unittest.TestCase):
+    """ Runs without MOSEK, with replacements for mosek and kvxopt.msk. """
+
+    def test_socp_without_near_optimal(self):
+        import kvxopt
+        from kvxopt import matrix, solvers
+        # solsta.near_optimal was removed in MOSEK 9
+        solsta = types.SimpleNamespace(optimal='optimal',
+            prim_infeas_cer='prim_infeas_cer', dual_infeas_cer='dual_infeas_cer')
+        mosek = types.ModuleType('mosek')
+        mosek.solsta = solsta
+        msk = types.ModuleType('kvxopt.msk')
+        # minimize x  subject to  |x| <= 1
+        c, Gq, hq = matrix(1.0), [matrix([0., -1.])], [matrix([1., 0.])]
+        x, zq = matrix(-1.0), [matrix([1., 1.])]
+        result = [solsta.optimal]
+        msk.socp = lambda *args, **kwargs: (result[0], +x, matrix(0.0, (0, 1)),
+                                            [+zq[0]])
+        with mock.patch.dict(sys.modules, {'mosek': mosek, 'kvxopt.msk': msk}), \
+                mock.patch.object(kvxopt, 'msk', msk, create=True):
+            sol = solvers.socp(c, Gq=Gq, hq=hq, solver='mosek')
+            self.assertEqual(sol['status'], 'optimal')
+            self.assertAlmostEqual(sol['primal objective'], -1.0)
+            self.assertAlmostEqual(sol['gap'], 0.0)
+            result[0] = 'unknown'
+            sol = solvers.socp(c, Gq=Gq, hq=hq, solver='mosek')
+            self.assertEqual(sol['status'], 'unknown')
+
 
 if __name__ == '__main__':
     unittest.main()
