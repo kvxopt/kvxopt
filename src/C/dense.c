@@ -414,21 +414,31 @@ matrix *Matrix_NewFromPyBuffer(PyObject *obj, int id, int *ndim)
 }
 
 /*
+  Returns the smallest matrix type that holds the elements of a buffer, or
+  BUFFER_BOOL if they are Boolean, or -1 with an exception.
+ */
+int buffer_id(PyObject *obj)
+{
+  Py_buffer view;
+
+  if (PyObject_GetBuffer(obj, &view, PyBUF_FORMAT | PyBUF_STRIDES))
+    PY_ERR_INT(PyExc_TypeError, "buffer not supported");
+  char code = buffer_code(&view);
+  PyBuffer_Release(&view);
+
+  if (!code) PY_ERR_INT(PyExc_TypeError, "buffer format not supported");
+  return code == '?' ? BUFFER_BOOL : buffer_code_id(code);
+}
+
+/*
   Creates an 'i' matrix from the buffer of an integer array. Boolean arrays
   are refused: NumPy uses them as masks, not as lists of zeros and ones.
  */
 matrix *Matrix_NewIndexFromPyBuffer(PyObject *obj)
 {
-  Py_buffer view;
-  int ndim = 0;
-
-  if (PyObject_GetBuffer(obj, &view, PyBUF_FORMAT | PyBUF_STRIDES))
-    PY_ERR_TYPE("buffer not supported");
-  char code = buffer_code(&view);
-  PyBuffer_Release(&view);
-
-  if (!code || code == '?' || buffer_code_id(code) != INT)
-    PY_ERR_TYPE("index arrays must have an integer type");
+  int ndim = 0, id = buffer_id(obj);
+  if (id == -1) return NULL;
+  if (id != INT) PY_ERR_TYPE("index arrays must have an integer type");
 
   return Matrix_NewFromPyBuffer(obj, INT, &ndim);
 }
@@ -480,6 +490,12 @@ PyObject * convert_index(PyObject *o)
     return o;
   }
   else if (PyObject_CheckBuffer(o)) {
+    /* Boolean scalars and arrays are refused, whatever their dimensions */
+    int id = buffer_id(o);
+    if (id == -1) return NULL;
+    if (id == BUFFER_BOOL)
+      PY_ERR_TYPE("index arrays must have an integer type");
+
     if (!(ret = scalar_to_number(o))) return NULL;
     if (ret == o && !PY_NUMBER(o)) {
       Py_DECREF(ret);
@@ -1106,28 +1122,19 @@ matrix_subscr(matrix* self, PyObject* args)
 
 int spmatrix_getitem_ij(spmatrix *, int_t, int_t, number *) ;
 
+/*
+  'converted' is nonzero if the value was a buffer or a sequence, which can
+  be reshaped if it has 'ndim' < 2 dimensions. The caller releases it.
+ */
 static int
-matrix_ass_subscr(matrix* self, PyObject* args, PyObject* val)
+matrix_ass_subscr(matrix* self, PyObject* args, PyObject* val,
+    int converted, int ndim)
 {
   matrix *Il = NULL, *Jl = NULL;
-  int_t i, j, id = self->id, decref_val = 0;
-  int ndim = 0;
+  int_t i, j, id = self->id;
 
   if (!val) PY_ERR_INT(PyExc_NotImplementedError,
       "cannot delete matrix entries");
-
-  if (!(PY_NUMBER(val) || Matrix_Check(val) || SpMatrix_Check(val))) {
-
-    if (PyObject_CheckBuffer(val)) 
-      val = (PyObject *)Matrix_NewFromPyBuffer(val, -1, &ndim);
-    else
-      val = (PyObject *)Matrix_NewFromSequence(val, MAT_ID(self));
-
-    if (!val)
-      PY_ERR_INT(PyExc_NotImplementedError, "invalid type in assignment");
-
-    decref_val = 1;
-  }
 
   if (get_id(val, (PY_NUMBER(val) ? 1 : 0)) > id)
     PY_ERR_INT(PyExc_TypeError, "invalid type in assignment");
@@ -1140,13 +1147,11 @@ matrix_ass_subscr(matrix* self, PyObject* args, PyObject* val)
       Matrix_Check(args) || PySlice_Check(args)) {
 
     if (!(Il = create_indexlist(MAT_LGT(self), args))) {
-      if (decref_val) { Py_DECREF(val); }
       return -1;
     }
     number n;
     if (PY_NUMBER(val) || (Matrix_Check(val) && MAT_LGT(val)==1)) {
       if (convert_num[id](&n, val, (Matrix_Check(val) ? 0 : 1), 0)) {
-        if (decref_val) { Py_DECREF(val); }
         free_lists_exit(args,(PyObject *)NULL,Il,(PyObject *)NULL,-1);
       }
 
@@ -1158,7 +1163,6 @@ matrix_ass_subscr(matrix* self, PyObject* args, PyObject* val)
       if (Matrix_Check(val)) {
         if (MAT_LGT(val) != MAT_LGT(Il) || MAT_NCOLS(val) > 1) {
           if (!Matrix_Check(args)) { Py_DECREF(Il); }
-          if (decref_val) { Py_DECREF(val); }
           PY_ERR_INT(PyExc_TypeError, "argument has wrong size");
         }
 
@@ -1172,7 +1176,6 @@ matrix_ass_subscr(matrix* self, PyObject* args, PyObject* val)
 
         if (SP_NROWS(val) != MAT_LGT(Il) || SP_NCOLS(val) > 1) {
           if (!Matrix_Check(args)) { Py_DECREF(Il); }
-          if (decref_val) { Py_DECREF(val); }
           PY_ERR_INT(PyExc_TypeError, "argument has wrong size");
         }
 
@@ -1184,7 +1187,6 @@ matrix_ass_subscr(matrix* self, PyObject* args, PyObject* val)
       }
     }
 
-    if (decref_val) { Py_DECREF(val); }
     free_lists_exit(args,(PyObject *)NULL,Il,(PyObject *)NULL,0);
   }
 
@@ -1212,7 +1214,7 @@ matrix_ass_subscr(matrix* self, PyObject* args, PyObject* val)
             &colstart, &colstop, &colstep, &collgt) < 0)) return -1;
 #endif
 
-    if (decref_val && MAT_LGT(val) == rowlgt*collgt) {
+    if (converted && MAT_LGT(val) == rowlgt*collgt) {
       MAT_NROWS(val) = rowlgt; MAT_NCOLS(val) = collgt;
     }
 
@@ -1235,18 +1237,16 @@ matrix_ass_subscr(matrix* self, PyObject* args, PyObject* val)
         }
       }
 
-    if (decref_val) { Py_DECREF(val); }
  
     return 0;
   }
 
   if (!(Il = create_indexlist(self->nrows, argI)) ||
       !(Jl = create_indexlist(self->ncols, argJ))) {
-    if (decref_val) { Py_DECREF(val); }
     free_lists_exit(argI,argJ,Il,Jl,-1);
   }
 
-  if (decref_val && ndim < 2 &&
+  if (converted && ndim < 2 &&
       MAT_LGT(val) == MAT_LGT(Il)*MAT_LGT(Jl)) {
     MAT_NROWS(val) = MAT_LGT(Il); MAT_NCOLS(val) = MAT_LGT(Jl);
   }
@@ -1254,7 +1254,6 @@ matrix_ass_subscr(matrix* self, PyObject* args, PyObject* val)
   number n;
   if (PY_NUMBER(val) || (Matrix_Check(val) && MAT_LGT(val)==1)) {
     if (convert_num[id](&n, val, (Matrix_Check(val) ? 0 : 1), 0)) {
-      if (decref_val) { Py_DECREF(val); }
       free_lists_exit(argI,argJ,Il,Jl,-1);
     }
 
@@ -1268,7 +1267,6 @@ matrix_ass_subscr(matrix* self, PyObject* args, PyObject* val)
     if (MAT_LGT(Il) != MAT_NROWS(val) || MAT_LGT(Jl) != MAT_NCOLS(val) ) {
       if (!Matrix_Check(argI)) { Py_DECREF(Il); }
       if (!Matrix_Check(argJ)) { Py_DECREF(Jl); }
-      if (decref_val) { Py_DECREF(val); }
       PY_ERR_INT(PyExc_TypeError, "argument has wrong size");
     }
 
@@ -1286,7 +1284,6 @@ matrix_ass_subscr(matrix* self, PyObject* args, PyObject* val)
     if (MAT_LGT(Il) != SP_NROWS(val) || MAT_LGT(Jl) != SP_NCOLS(val) ) {
       if (!Matrix_Check(argI)) { Py_DECREF(Il); }
       if (!Matrix_Check(argJ)) { Py_DECREF(Jl); }
-      if (decref_val) { Py_DECREF(val); }
       PY_ERR_INT(PyExc_TypeError, "argument has wrong size");
     }
 
@@ -1300,7 +1297,6 @@ matrix_ass_subscr(matrix* self, PyObject* args, PyObject* val)
       }
   }
 
-  if (decref_val) { Py_DECREF(val); }
   free_lists_exit(argI,argJ,Il,Jl,0);
 }
 
@@ -1317,12 +1313,25 @@ static PyObject * matrix_getitem(matrix *self, PyObject *args)
 static int matrix_setitem(matrix *self, PyObject *args, PyObject *val)
 {
   PyObject *index, *num = NULL;
-  int ret = -1;
+  int ret = -1, converted = 0, ndim = 0;
 
   if (!(index = convert_subscript(args))) return -1;
-  if (!val || (num = scalar_to_number(val)))
-    ret = matrix_ass_subscr(self, index, num);
+  if (val && !(num = scalar_to_number(val))) goto done;
 
+  if (num && !PY_NUMBER(num) && !X_Matrix_Check(num)) {
+    PyObject *mtx = PyObject_CheckBuffer(num) ?
+        (PyObject *)Matrix_NewFromPyBuffer(num, -1, &ndim) :
+        (PyObject *)Matrix_NewFromSequence(num, MAT_ID(self));
+    Py_SETREF(num, mtx);
+    if (!num) {
+      PyErr_SetString(PyExc_NotImplementedError, "invalid type in assignment");
+      goto done;
+    }
+    converted = 1;
+  }
+  ret = matrix_ass_subscr(self, index, num, converted, ndim);
+
+  done:
   Py_XDECREF(num);
   Py_DECREF(index);
   return ret;

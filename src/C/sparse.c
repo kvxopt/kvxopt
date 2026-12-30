@@ -51,6 +51,7 @@ extern matrix * Matrix_NewFromPyBuffer(PyObject *, int, int *) ;
 extern matrix * Matrix_NewFromNumber(int , int , int , void *, int ) ;
 extern matrix * create_indexlist(int_t, PyObject *) ;
 extern matrix * Matrix_NewIndexFromPyBuffer(PyObject *) ;
+extern int buffer_id(PyObject *) ;
 extern PyObject * scalar_to_number(PyObject *) ;
 extern PyObject * convert_index(PyObject *) ;
 extern PyObject * convert_subscript(PyObject *) ;
@@ -2644,6 +2645,74 @@ spmatrix * SpMatrix_NewFromIJV(matrix *Il, matrix *Jl, matrix *V,
     }
 
 /*
+  Builds a sparse matrix from triplets in linear time, in contrast to
+  SpMatrix_NewFromIJV, which searches the column for every entry. Uses
+  memory proportional to the number of rows. V must be 'd' or 'z'.
+ */
+static spmatrix * compress_triplets(matrix *Il, matrix *Jl, matrix *V,
+    int_t m, int_t n)
+{
+  int_t j, k, nnz = MAT_LGT(V), cnt = 0, start = 0;
+  int id = MAT_ID(V);
+
+  if (MAT_LGT(Il) != nnz || MAT_LGT(Jl) != nnz)
+    PY_ERR_TYPE("I, J and V must have same length");
+  if (m < 0 || n < 0) PY_ERR_TYPE("dimensions must be non-negative");
+
+  for (k=0; k<nnz; k++)
+    if (MAT_BUFI(Il)[k] < 0 || MAT_BUFI(Il)[k] >= m ||
+        MAT_BUFI(Jl)[k] < 0 || MAT_BUFI(Jl)[k] >= n)
+      PY_ERR_TYPE("index out of range");
+
+  spmatrix *ret = SpMatrix_New(m, n, nnz, id);
+  int_t *next = calloc(n+1, sizeof(int_t));
+  if (!ret || !next) goto nomem;
+
+  /* distribute the entries over the columns, then sort them by row */
+  for (k=0; k<nnz; k++) SP_COL(ret)[MAT_BUFI(Jl)[k]+1]++;
+  for (j=0; j<n; j++) {
+    SP_COL(ret)[j+1] += SP_COL(ret)[j];
+    next[j+1] = SP_COL(ret)[j+1];
+  }
+  for (k=0; k<nnz; k++) {
+    int_t pos = next[MAT_BUFI(Jl)[k]]++;
+    SP_ROW(ret)[pos] = MAT_BUFI(Il)[k];
+    write_num[id](SP_VAL(ret), pos, MAT_BUF(V), k);
+  }
+  if (sort_ccs(ret->obj)) goto nomem;
+
+  /* add repeated entries, which are now adjacent */
+  for (j=0; j<n; j++) {
+    int_t first = cnt, end = SP_COL(ret)[j+1];
+    for (k=start; k<end; k++) {
+      if (cnt > first && SP_ROW(ret)[cnt-1] == SP_ROW(ret)[k]) {
+        if (id == DOUBLE) SP_VALD(ret)[cnt-1] += SP_VALD(ret)[k];
+        else
+#ifndef _MSC_VER
+          SP_VALZ(ret)[cnt-1] += SP_VALZ(ret)[k];
+#else
+          SP_VALZ(ret)[cnt-1] = _Cbuild(
+              creal(SP_VALZ(ret)[cnt-1]) + creal(SP_VALZ(ret)[k]),
+              cimag(SP_VALZ(ret)[cnt-1]) + cimag(SP_VALZ(ret)[k]));
+#endif
+      } else {
+        SP_ROW(ret)[cnt] = SP_ROW(ret)[k];
+        write_num[id](SP_VAL(ret), cnt++, SP_VAL(ret), k);
+      }
+    }
+    start = end;
+    SP_COL(ret)[j+1] = cnt;
+  }
+  free(next);
+  return ret;
+
+  nomem:
+  free(next);
+  Py_XDECREF(ret);
+  return (spmatrix *)PyErr_NoMemory();
+}
+
+/*
   Converts a SciPy sparse matrix or array, given by its COO form. Repeated
   entries are added. The type is 'id', or the type of the data if id is -1.
  */
@@ -2668,11 +2737,16 @@ spmatrix * SpMatrix_NewFromSciPy(PyObject *obj, int id)
       !(col = PyObject_GetAttrString(coo, "col")) ||
       !(data = PyObject_GetAttrString(coo, "data")) ||
       !(Il = Matrix_NewIndexFromPyBuffer(row)) ||
-      !(Jl = Matrix_NewIndexFromPyBuffer(col)) ||
-      !(V = Matrix_NewFromPyBuffer(data, -1, &ndim))) goto done;
+      !(Jl = Matrix_NewIndexFromPyBuffer(col))) goto done;
 
-  ret = SpMatrix_NewFromIJV(Il, Jl, V, m, n,
-      MAX(DOUBLE, id == -1 ? MAT_ID(V) : id));
+  /* read as the final type: large unsigned integers fit in a double */
+  if (id == -1) {
+    if ((id = buffer_id(data)) == -1) goto done;
+    id = (id == COMPLEX ? COMPLEX : DOUBLE);
+  }
+  if (!(V = Matrix_NewFromPyBuffer(data, id, &ndim))) goto done;
+
+  ret = compress_triplets(Il, Jl, V, m, n);
 
   done:
   Py_DECREF(coo);
@@ -3682,30 +3756,21 @@ spmatrix_subscr(spmatrix* self, PyObject* args)
 }
 
 
+/*
+  'converted' is nonzero if the value was a buffer or a sequence, which can
+  be reshaped if it has 'ndim' < 2 dimensions. The caller releases it.
+ */
 static int
-spmatrix_ass_subscr(spmatrix* self, PyObject* args, PyObject* value)
+spmatrix_ass_subscr(spmatrix* self, PyObject* args, PyObject* value,
+    int converted, int ndim)
 {
-  int_t i = 0, j = 0, id = SP_ID(self), decref_val = 0;
-  int ndim = 0;
+  int_t i = 0, j = 0, id = SP_ID(self);
   char itype;
   number val, tempval;
   matrix *Il = NULL, *Jl = NULL;
 
   if (!value) PY_ERR_INT(PyExc_NotImplementedError,
       "cannot delete matrix entries");
-
-  if (!(PY_NUMBER(value) || Matrix_Check(value) || SpMatrix_Check(value))){
-
-    if (PyObject_CheckBuffer(value))
-      value = (PyObject *)Matrix_NewFromPyBuffer(value, -1, &ndim);
-    else
-      value = (PyObject *)Matrix_NewFromSequence(value, SP_ID(self));
-
-    if (!value)
-      PY_ERR_INT(PyExc_NotImplementedError, "invalid type in assignment");
-
-    decref_val = 1;
-  }
 
   int val_id = get_id(value, (PY_NUMBER(value) ? 1 : 0));
   if (val_id > id)
@@ -3759,7 +3824,6 @@ spmatrix_ass_subscr(spmatrix* self, PyObject* args, PyObject* value)
   if (PyList_Check(args) || Matrix_Check(args) || PySlice_Check(args)) {
 
     if (!(Il = create_indexlist(SP_LGT(self), args))) {
-      if (decref_val) { Py_DECREF(value); }
       return -1;
     }
 
@@ -3771,7 +3835,6 @@ spmatrix_ass_subscr(spmatrix* self, PyObject* args, PyObject* value)
         (((itype == 's') &&
             ((lgtI != SP_LGT(value)) || SP_NCOLS(value) != 1)))) {
       if (!Matrix_Check(args)) { Py_DECREF(Il); }
-      if (decref_val) { Py_DECREF(value); }
       PY_ERR_INT(PyExc_TypeError, "incompatible sizes in assignment");
     }
 
@@ -3785,7 +3848,6 @@ spmatrix_ass_subscr(spmatrix* self, PyObject* args, PyObject* value)
       if (!col_merge || !row_merge || !val_merge || !ilist) {
         if (!Matrix_Check(args)) { Py_DECREF(Il); }
         free(col_merge); free(row_merge); free(val_merge); free(ilist);
-        if (decref_val) { Py_DECREF(value); }
         PY_ERR_INT(PyExc_MemoryError, "insufficient memory");
       }
 
@@ -3878,7 +3940,6 @@ spmatrix_ass_subscr(spmatrix* self, PyObject* args, PyObject* value)
       if (!ilist || !col_merge || !row_merge || !val_merge) {
         free(ilist); free(col_merge); free(row_merge); free(val_merge);
         if (!Matrix_Check(args)) { Py_DECREF(Il); }
-        if (decref_val) { Py_DECREF(value); }
         PY_ERR_INT(PyExc_MemoryError, "insufficient memory");
       }
 
@@ -3965,7 +4026,6 @@ spmatrix_ass_subscr(spmatrix* self, PyObject* args, PyObject* value)
       }
 
     if (!Matrix_Check(args)) { Py_DECREF(Il); }
-    if (decref_val) { Py_DECREF(value); }
 
     return 0;
   }
@@ -4007,7 +4067,7 @@ spmatrix_ass_subscr(spmatrix* self, PyObject* args, PyObject* value)
     free_lists_exit(argI,argJ,Il,Jl,-1);
   }
 
-  if (decref_val && ndim < 2 &&
+  if (converted && ndim < 2 &&
       MAT_LGT(value) == MAT_LGT(Il)*MAT_LGT(Jl)) {
     MAT_NROWS(value) = MAT_LGT(Il); MAT_NCOLS(value) = MAT_LGT(Jl);
   }
@@ -4020,7 +4080,6 @@ spmatrix_ass_subscr(spmatrix* self, PyObject* args, PyObject* value)
           lgtJ != SP_NCOLS(value)))) {
     if (!Matrix_Check(argI)) { Py_DECREF(Il); }
     if (!Matrix_Check(argJ)) { Py_DECREF(Jl); }
-    if (decref_val) { Py_DECREF(value); }
     PY_ERR_INT(PyExc_TypeError, "incompatible size of assignment");
   }
 
@@ -4039,7 +4098,6 @@ spmatrix_ass_subscr(spmatrix* self, PyObject* args, PyObject* value)
       if (!Matrix_Check(argJ)) { Py_DECREF(Jl); }
       free(Is); free(Js);
       free(col_merge); free(row_merge); free(val_merge);
-      if (decref_val) { Py_DECREF(value); }
       PY_ERR_INT(PyExc_MemoryError, "insufficient memory");
     }
 
@@ -4150,7 +4208,6 @@ spmatrix_ass_subscr(spmatrix* self, PyObject* args, PyObject* value)
       if (!Matrix_Check(argJ)) { Py_DECREF(Jl); }
       free(Is); free(Js);
       free(col_merge); free(row_merge); free(val_merge);
-      if (decref_val) { Py_DECREF(value); }
       PY_ERR_INT(PyExc_MemoryError,"insufficient memory");
     }
 
@@ -4247,7 +4304,6 @@ spmatrix_ass_subscr(spmatrix* self, PyObject* args, PyObject* value)
 
   if (!Matrix_Check(argI)) { Py_DECREF(Il); }
   if (!Matrix_Check(argJ)) { Py_DECREF(Jl); }
-  if (decref_val) { Py_DECREF(value); }
 
   return 0;
 
@@ -4266,12 +4322,25 @@ static PyObject * spmatrix_getitem(spmatrix *self, PyObject *args)
 static int spmatrix_setitem(spmatrix *self, PyObject *args, PyObject *value)
 {
   PyObject *index, *num = NULL;
-  int ret = -1;
+  int ret = -1, converted = 0, ndim = 0;
 
   if (!(index = convert_subscript(args))) return -1;
-  if (!value || (num = scalar_to_number(value)))
-    ret = spmatrix_ass_subscr(self, index, num);
+  if (value && !(num = scalar_to_number(value))) goto done;
 
+  if (num && !PY_NUMBER(num) && !X_Matrix_Check(num)) {
+    PyObject *mtx = PyObject_CheckBuffer(num) ?
+        (PyObject *)Matrix_NewFromPyBuffer(num, -1, &ndim) :
+        (PyObject *)Matrix_NewFromSequence(num, SP_ID(self));
+    Py_SETREF(num, mtx);
+    if (!num) {
+      PyErr_SetString(PyExc_NotImplementedError, "invalid type in assignment");
+      goto done;
+    }
+    converted = 1;
+  }
+  ret = spmatrix_ass_subscr(self, index, num, converted, ndim);
+
+  done:
   Py_XDECREF(num);
   Py_DECREF(index);
   return ret;

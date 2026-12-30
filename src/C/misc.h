@@ -65,6 +65,9 @@ typedef union {
 #define X_NCOLS(O) (Matrix_Check(O) ? MAT_NCOLS(O) : SP_NCOLS(O))
 #define X_Matrix_Check(O) (Matrix_Check(O) || SpMatrix_Check(O))
 
+/* returned by buffer_id for Boolean elements */
+#define BUFFER_BOOL 3
+
 /* SciPy is optional, so its sparse matrices are recognized by this method */
 #define IS_SCIPY_SPARSE(O) \
     (!PY_NUMBER(O) && !X_Matrix_Check(O) && !PyList_Check(O) && \

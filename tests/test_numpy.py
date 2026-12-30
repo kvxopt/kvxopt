@@ -185,6 +185,7 @@ class TestIndexing(Base):
     def test_other_arrays_are_refused(self):
         for x in (self.A, self.S):
             for index in (np.array([True, False]), np.array([0.0]),
+                          np.array(True), np.bool_(True),
                           np.float32(1), np.float64(1), np.zeros((1, 1, 1), int)):
                 with self.assertRaises(TypeError):
                     x[index]
@@ -233,6 +234,27 @@ class TestValues(Base):
                 y = +x
                 y[:, :] = values
                 self.assertEqual(list(matrix(y)), [1.0, 0.0, 0.0, 1.0, 1.0, 1.0])
+
+    def test_rejected_values_are_released(self):
+        """A rejected assignment kept its converted value alive"""
+        import tracemalloc
+        x = matrix(0, (2, 3))
+        cases = [(x, slice(None), np.ones(6)),
+                 (self.A, (slice(None), slice(None)), np.ones((2, 2))),
+                 (self.S, slice(None), np.ones(6, complex)),
+                 (self.S, ([9], 0), np.ones(1)),
+                 (self.S, 0, np.ones(2))]
+        for a, index, value in cases:
+            def assign():
+                with self.assertRaises((TypeError, IndexError)):
+                    a[index] = value
+            assign()
+            tracemalloc.start()
+            for _ in range(200):
+                assign()
+            used = tracemalloc.get_traced_memory()[0]
+            tracemalloc.stop()
+            self.assertLess(used, 10000)
 
     def test_values_of_sparse(self):
         self.S.V = np.float32(2)
@@ -393,6 +415,24 @@ class TestSciPy(Base):
                 s = sparse(kind(b))
                 self.check(s, sparse(matrix(b, tc=tc)))
                 self.assertEqual(len(s), 3)
+
+    def test_order_and_duplicates(self):
+        """Unsorted entries, with repetitions, in more than one column"""
+        rows, columns = [2, 0, 1, 2, 0, 2, 0], [1, 1, 3, 1, 0, 1, 3]
+        for t, scale in (('d', 1.0), ('z', 1j)):
+            values = [scale * k for k in range(1, 8)]
+            expected = spmatrix(values, rows, columns, (3, 5))
+            data = matrix(values)
+            actual = sparse(COO(data, array('q', rows), array('i', columns), (3, 5)))
+            self.check(actual, expected)
+            self.assertEqual([list(x) for x in actual.CCS], [list(x) for x in expected.CCS])
+
+    @needs_numpy
+    def test_large_unsigned(self):
+        i = np.array([0])
+        x = COO(np.array([2**63], np.uint64), i, i, (1, 1))
+        self.assertEqual(sparse(x)[0], 2.0**63)
+        self.assertEqual(sparse(x, tc='z')[0], 2.0**63)
 
     @needs_scipy
     def test_blocks(self):
