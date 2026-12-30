@@ -2924,7 +2924,7 @@ def _mpsstrict(s, section, variables):
 
     """
     Same as _mpsfixed(), but raises a ValueError if there is anything 
-    outside the columns of the fields.
+    outside the columns of the fields, or if a required field is missing.
     """
 
     s = s.rstrip()
@@ -2937,7 +2937,12 @@ def _mpsstrict(s, section, variables):
     if '\t' in s or ''.join(gaps).strip():
         raise ValueError("not a fixed-format MPS line: '%s'" %s)
     fields = _mpsfixed(s, section, variables)
-    if fields[5] and not fields[4]:
+    if section == 'ROWS':
+        missing = not fields[1]
+    else:
+        missing = not fields[2] or bool(fields[4]) != bool(fields[5]) or \
+            (not fields[3] and fields[0] not in ('FR', 'MI', 'PL', 'BV'))
+    if missing:
         raise ValueError("not a fixed-format MPS line: '%s'" %s)
     return fields
 
@@ -2998,7 +3003,9 @@ def _parsemps(lines, split):
 
     # The RHS, RANGES and BOUNDS sections may contain multiple vectors,
     # identified with different labels in field 2.  We read in only one 
-    # vector, the one with the first label encountered.
+    # vector, the one with the first label encountered.  _mpsstrict() can
+    # misread a line in free format as part of another vector, so in that
+    # case the names in the skipped lines are checked too.
     labels = dict()
 
     section = None
@@ -3011,10 +3018,10 @@ def _parsemps(lines, split):
             if name is None:
                 # Anything before the NAME section is ignored.
                 if s[:4] == 'NAME':
-                    if split is _mpsfree or s[4:14].strip(): 
-                        name = s[4:].strip()
-                    else: 
+                    if split is _mpsfixed and not s[4:14].strip():
                         name = s[14:22].strip()
+                    else:
+                        name = s[4:].strip()
                 continue
             if header[0] == 'ENDATA':
                 section = 'ENDATA'
@@ -3062,9 +3069,11 @@ def _parsemps(lines, split):
 
         elif section == 'BOUNDS':
             type, label, column = f[:3]
-            if labels.setdefault(section, label) != label: continue
+            skip = labels.setdefault(section, label) != label
+            if skip and split is not _mpsstrict: continue
             if column not in variables:
                 raise ValueError("unknown column label '%s'" %column)
+            if skip: continue
             bnds = bounds[column]
             if type in ('LO', 'UP', 'FX'): 
                 value = float(f[3])
@@ -3093,6 +3102,7 @@ def _parsemps(lines, split):
                 raise ValueError("unknown bound type '%s'" %type)
 
         else:
+            skip = False
             if section == 'COLUMNS':
                 if f[2] == "'MARKER'":
                     raise ValueError("integer variables are not supported")
@@ -3102,14 +3112,16 @@ def _parsemps(lines, split):
                     variables[collabel] = variable(1,collabel)
                     bounds[collabel] = [0.0, None]
                 v = variables[collabel]
-            elif labels.setdefault(section, f[1]) != f[1]: 
-                continue
+            else:
+                skip = labels.setdefault(section, f[1]) != f[1]
+                if skip and split is not _mpsstrict: continue
 
             entries = [(f[2], f[3])]
             if f[4]: entries += [(f[4], f[5])]
             for rowlabel, value in entries:
                 if rowlabel not in functions:
                     raise KeyError("no row label '%s'" %rowlabel)
+                if skip: continue
                 if section == 'COLUMNS':
                     functions[rowlabel]._linear._coeff[v] = \
                         matrix(float(value), tc='d')

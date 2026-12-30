@@ -142,6 +142,25 @@ class TestMPS(unittest.TestCase):
         self.check_testprob(self.read(text))
         self.check_testprob(self.read(text.replace(' ', '\t')))
 
+    def test_free_partly_aligned(self):
+        # Free format, where all lines but the last ones could be fixed
+        # format.  These must not be skipped as bounds of another vector.
+        row = " %-2s %s\n"
+        col = "    %-8s  %-8s  %12s\n"
+        head = "NAME          LONG_PROBLEM_NAME\nROWS\n" + row %('N','cost') + \
+            row %('G','r') + "COLUMNS\n" + col %('x','cost','-1') + \
+            col %('x','r','1') + "RHS\n" + col %('S','r','-9') + "BOUNDS\n" + \
+            " LO B         x                   -1\n"
+        for line in (" UP B x 4\n", " UP B    x  4\n", " UP B     x   4\n",
+            " UP B x        4\n"):
+            lp = self.read(head + line + "ENDATA\n")
+            self.assertEqual(lp.name, 'LONG_PROBLEM_NAME')
+            self.assertEqual(len(lp.inequalities()), 3)
+            self.assertAlmostEqual(self.solve(lp)[0], -4.0, places=4)
+        # A second vector of bounds is still ignored.
+        lp = self.read(head + " UP B2        x                    4\nENDATA\n")
+        self.assertEqual(len(lp.inequalities()), 2)
+
     def test_free_continuation(self):
         # repeated column labels can be omitted, and codes can be lowercase
         text = TESTPROB

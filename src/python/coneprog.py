@@ -3049,6 +3049,15 @@ def lp(c, G = None, h = None, A = None, b = None, kktsolver = None, solver = Non
         return _lp_bounds(c, G, h, A, b, lb, ub, kktsolver, solver,
             primalstart, dualstart, options)
 
+    if m == 0 and solver in ('glpk', 'osqp', 'gurobi', 'mosek'):
+        # These solvers need at least one inequality: add 0'*x <= 1.
+        sol = lp(c, spmatrix([], [], [], (1,n), 'd'), matrix(1.0), A, b,
+            solver = solver, options = options)
+        if sol['s'] is not None: sol['s'] = sol['s'][:0]
+        if sol['primal slack'] is not None: sol['primal slack'] = 0.0
+        if sol['z'] is not None: sol['z'] = sol['z'][:0]
+        return sol
+
     if solver in ('glpk', 'osqp', 'gurobi'):
         if solver == 'glpk':
             try: from kvxopt import glpk
@@ -3373,7 +3382,8 @@ def _lp_bounds(c, G, h, A, b, lb, ub, kktsolver, solver, primalstart,
 
     if ml + mu:
         B = spmatrix(ml*[-1.0] + mu*[1.0], range(ml+mu), il+iu, (ml+mu,n))
-        if isinstance(G, matrix):
+        # OSQP and Gurobi need a sparse G.
+        if isinstance(G, matrix) and solver not in ('osqp', 'gurobi'):
             G = matrix([G, matrix(B)])
         else:
             G = sparse([G, B])

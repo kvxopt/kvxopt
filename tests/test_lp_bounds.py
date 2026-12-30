@@ -82,6 +82,19 @@ class TestLPBounds(unittest.TestCase):
                 self.assertClose(sol['zub'], matrix([1.0, 0.0]), 1e-4)
                 self.assertEqual(sol['z'].size, (0,1))
 
+    def test_no_inequalities(self):
+        c, b = matrix([1.0, 1.0]), matrix([2.0, 0.0])
+        A = matrix([1.0, 1.0, 1.0, -1.0], (2,2))
+        for solver in available():
+            for kwargs in ({}, {'lb': -inf}):
+                with self.subTest(solver = solver, kwargs = kwargs):
+                    sol = self.lp(c, A = A, b = b, solver = solver, **kwargs)
+                    self.assertEqual(sol['status'], 'optimal')
+                    self.assertAlmostEqual(sol['primal objective'], 2.0, 4)
+                    self.assertAlmostEqual(sol['y'][0], -1.0, 4)
+                    self.assertEqual(sol['s'].size, (0,1))
+                    self.assertEqual(sol['z'].size, (0,1))
+
     def test_random(self):
         # same result as with the bounds in G, for every solver, and
         # with some variables fixed by their bounds
