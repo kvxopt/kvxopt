@@ -1,15 +1,27 @@
+import os
 import sys
 import types
 import unittest
 from unittest import mock
+
+# Address of a MOSEK OptServer, such as http://solve.mosek.com:30080. The tests
+# then solve the problems there, so they need the mosek package, but no license.
+SERVER = os.environ.get("KVXOPT_TEST_MOSEK_SERVER")
 
 class TestMOSEK(unittest.TestCase):
 
     def setUp(self):
         try:
             from kvxopt import msk
-        except:
+        except ImportError:
+            if SERVER: raise
             self.skipTest("MOSEK not available")
+        self.options = {}
+        if SERVER:
+            self.options[msk.mosek.sparam.remote_optserver_host] = SERVER
+        patcher = mock.patch.object(msk, "options", dict(self.options))
+        patcher.start()
+        self.addCleanup(patcher.stop)
 
     def assertAlmostEqualLists(self,L1,L2,places=3):
         self.assertEqual(len(L1),len(L2))
@@ -25,6 +37,25 @@ class TestMOSEK(unittest.TestCase):
         dims = {'l': 2, 'q': [4, 4], 's': [3]}
         self.assertAlmostEqualLists(list(solvers.conelp(c, G, h, dims)['x']),list(msk.conelp(c, G, h, dims)[1]))
 
+    def test_conelp_lower_triangle(self):
+        from kvxopt import matrix, msk, solvers
+        # minimize x  subject to  [x 1 0; 1 x 2; 0 2 x] >= 0
+        # Only the lower triangle is defined, by columns.
+        c = matrix([1.])
+        G = matrix([-1., 0., 0.,  5., -1., 0.,  6., 7., -1.])
+        h = matrix([0., 1., 0.,  -8., 0., 2.,  9., 3., 0.])
+        dims = {'l': 0, 'q': [], 's': [3]}
+        sol = solvers.conelp(c, G, h, dims)
+        status, x, z = msk.conelp(c, G, h, dims)
+        self.assertIs(status, msk.mosek.solsta.optimal)
+        self.assertAlmostEqual(x[0], 5.0**0.5, 3)
+        self.assertAlmostEqual(sol['x'][0], x[0], 3)
+        # z is returned with both triangles
+        for i in range(3):
+            for j in range(i + 1):
+                self.assertAlmostEqual(sol['z'][i + 3*j], z[i + 3*j], 3)
+                self.assertAlmostEqual(z[i + 3*j], z[j + 3*i], 6)
+
     def test_lp(self):
         from kvxopt import matrix, msk, solvers
         c = matrix([-4., -5.])
@@ -32,12 +63,55 @@ class TestMOSEK(unittest.TestCase):
         h = matrix([3., 3., 0., 0.])
         self.assertAlmostEqualLists(list(solvers.lp(c, G, h)['x']),list(msk.lp(c, G, h)[1]))
 
-    # TODO: test msk.qp() and msk.ilp()
-    #def test_ilp(self):
-    #    msk.ilp()
-    #
-    #def test_qp(self):
-    #    msk.qp()
+    def test_lp_equality(self):
+        from kvxopt import matrix, msk, solvers
+        c = matrix([1., 2., 4.])
+        G = matrix([[-1., 0., 0.], [0., -1., 0.], [0., 0., -1.]])
+        h = matrix([0., 0., 0.])
+        A = matrix([[1.], [1.], [1.]])
+        b = matrix([1.])
+        sol = solvers.lp(c, G, h, A, b)
+        status, x, z, y = msk.lp(c, G, h, A, b)
+        self.assertIs(status, msk.mosek.solsta.optimal)
+        self.assertAlmostEqualLists(list(sol['x']), list(x))
+        self.assertAlmostEqualLists(list(sol['z']), list(z))
+        self.assertAlmostEqualLists(list(sol['y']), list(y))
+
+    def test_lp_infeasible(self):
+        from kvxopt import matrix, msk, solvers
+        # x <= -1 and x >= 1
+        c, G, h = matrix([1.]), matrix([1., -1.]), matrix([-1., -1.])
+        self.assertIs(msk.lp(c, G, h)[0], msk.mosek.solsta.prim_infeas_cer)
+        self.assertEqual(solvers.lp(c, G, h, solver='mosek')['status'],
+                         'primal infeasible')
+
+    def test_ilp(self):
+        from kvxopt import matrix, msk
+        # the relaxation has the solution (1.2, 1.2)
+        c = matrix([-1., -1.])
+        G = matrix([[2., 1., -1., 0.], [1., 2., 0., -1.]])
+        h = matrix([3.6, 3.6, 0., 0.])
+        status, x = msk.ilp(c, G, h, I={0, 1})
+        self.assertIs(status, msk.mosek.solsta.integer_optimal)
+        self.assertAlmostEqualLists([1., 1.], list(x))
+        status, x = msk.ilp(c, G, h, I=set())
+        self.assertIs(status, msk.mosek.solsta.optimal)
+        self.assertAlmostEqualLists([1.2, 1.2], list(x))
+
+    def test_qp(self):
+        from kvxopt import matrix, msk, solvers
+        P = matrix([[2., .5], [.5, 1.]])
+        q = matrix([1., 1.])
+        G = matrix([[-1., 0.], [0., -1.]])
+        h = matrix([0., 0.])
+        A = matrix([1., 1.], (1, 2))
+        b = matrix(1.)
+        sol = solvers.qp(P, q, G, h, A, b)
+        status, x, z, y = msk.qp(P, q, G, h, A, b)
+        self.assertIs(status, msk.mosek.solsta.optimal)
+        self.assertAlmostEqualLists(list(sol['x']), list(x))
+        self.assertAlmostEqualLists(list(sol['z']), list(z))
+        self.assertAlmostEqualLists(list(sol['y']), list(y))
 
     def test_socp(self):
         from kvxopt import matrix, msk, solvers
@@ -49,13 +123,16 @@ class TestMOSEK(unittest.TestCase):
 
     def test_options(self):
         from kvxopt import matrix, msk, solvers
-        msk.options = {msk.mosek.iparam.log: 0}
+        msk.options = {**self.options, msk.mosek.iparam.log: 0}
         c = matrix([-4., -5.])
         G = matrix([[2., 1., -1., 0.], [1., 2., 0., -1.]])
         h = matrix([3., 3., 0., 0.])
         msk.lp(c, G, h)
-        msk.lp(c, G, h, options={msk.mosek.iparam.log: 1})
-        solvers.lp(c, G, h, solver='mosek', options={'mosek':{msk.mosek.iparam.log: 1}})
+        msk.lp(c, G, h, options={**self.options, msk.mosek.iparam.log: 1})
+        status, x, z = msk.lp(c, G, h, options={**self.options, 'MSK_IPAR_LOG': 0})
+        self.assertIs(status, msk.mosek.solsta.optimal)
+        self.assertAlmostEqualLists([1., 1.], list(x))
+        solvers.lp(c, G, h, solver='mosek', options={'mosek':{**self.options, msk.mosek.iparam.log: 1}})
 
     def test_parameter_names(self):
         # Does not need a license.
