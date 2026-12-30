@@ -247,8 +247,8 @@ static PyObject* swap(PyObject *self, PyObject *args, PyObject *kwrds)
     if (oy < 0) err_nn_int("offsety");
 
     if (n<0){
-        n = (len(x) >= ox+1) ? 1+(len(x)-ox-1)/abs(ix) : 0;
-        if (n != ((len(y) >= oy+1) ? 1+(len(y)-oy-1)/abs(iy) : 0)){
+        n = (len(x) >= ox+1LL) ? 1+(len(x)-ox-1)/llabs(ix) : 0;
+        if (n != ((len(y) >= oy+1LL) ? 1+(len(y)-oy-1)/llabs(iy) : 0)){
             PyErr_SetString(PyExc_ValueError, "arrays have unequal "
                 "default lengths");
             return NULL;
@@ -256,8 +256,8 @@ static PyObject* swap(PyObject *self, PyObject *args, PyObject *kwrds)
     }
     if (n == 0) return Py_BuildValue("");
 
-    if (len(x) < ox+1+(n-1)*abs(ix)) err_buf_len("x");
-    if (len(y) < oy+1+(n-1)*abs(iy)) err_buf_len("y");
+    if (len(x) < ox+1LL+(n-1)*llabs(ix)) err_buf_len("x");
+    if (len(y) < oy+1LL+(n-1)*llabs(iy)) err_buf_len("y");
 
     switch (MAT_ID(x)){
         case DOUBLE:
@@ -307,9 +307,9 @@ static PyObject* scal(PyObject *self, PyObject *args, PyObject *kwrds)
     if (!Matrix_Check(x)) err_mtrx("x");
     if (ix <= 0) err_p_int("inc");
     if (ox < 0) err_nn_int("offset");
-    if (n < 0) n = (len(x) >= ox+1) ? 1+(len(x)-ox-1)/ix : 0;
+    if (n < 0) n = (len(x) >= ox+1LL) ? 1+(len(x)-ox-1)/ix : 0;
     if (n == 0) return Py_BuildValue("");
-    if (len(x) < ox+1+(n-1)*ix) err_buf_len("x");
+    if (len(x) < ox+1LL+(n-1LL)*ix) err_buf_len("x");
 
     switch (MAT_ID(x)){
         case DOUBLE:
@@ -376,11 +376,11 @@ static PyObject* copy(PyObject *self, PyObject *args, PyObject *kwrds)
     if (ox < 0 ) err_nn_int("offsetx");
     if (oy < 0 ) err_nn_int("offsety");
 
-    if (n < 0) n = (len(x) >= ox+1) ? 1+(len(x)-ox-1)/abs(ix) : 0;
+    if (n < 0) n = (len(x) >= ox+1LL) ? 1+(len(x)-ox-1)/llabs(ix) : 0;
     if (n == 0) return Py_BuildValue("");
 
-    if (len(x) < ox+1+(n-1)*abs(ix)) err_buf_len("x");
-    if (len(y) < oy+1+(n-1)*abs(iy)) err_buf_len("y");
+    if (len(x) < ox+1LL+(n-1)*llabs(ix)) err_buf_len("x");
+    if (len(y) < oy+1LL+(n-1)*llabs(iy)) err_buf_len("y");
 
     switch (MAT_ID(x)){
         case DOUBLE:
@@ -442,11 +442,11 @@ static PyObject* axpy(PyObject *self, PyObject *args, PyObject *kwrds)
     if (ox < 0) err_nn_int("offsetx");
     if (oy < 0) err_nn_int("offsety");
 
-    if (n < 0) n = (len(x) >= ox+1) ? 1+(len(x)-ox-1)/abs(ix) : 0;
+    if (n < 0) n = (len(x) >= ox+1LL) ? 1+(len(x)-ox-1)/llabs(ix) : 0;
     if (n == 0) return Py_BuildValue("");
 
-    if (len(x) < ox + 1+(n-1)*abs(ix)) err_buf_len("x");
-    if (len(y) < oy + 1+(n-1)*abs(iy)) err_buf_len("y");
+    if (len(x) < ox+1LL+(n-1)*llabs(ix)) err_buf_len("x");
+    if (len(y) < oy+1LL+(n-1)*llabs(iy)) err_buf_len("y");
 
     if (ao && number_from_pyobject(ao, &a, MAT_ID(x)))
         err_type("alpha");
@@ -518,16 +518,16 @@ static PyObject* dot(PyObject *self, PyObject *args, PyObject *kwrds)
     if (oy < 0) err_nn_int("offsety");
 
     if (n<0){
-        n = (len(x) >= ox+1) ? 1+(len(x)-ox-1)/abs(ix) : 0;
-        if (n != ((len(y) >= oy+1) ? 1+(len(y)-oy-1)/abs(iy) : 0)){
+        n = (len(x) >= ox+1LL) ? 1+(len(x)-ox-1)/llabs(ix) : 0;
+        if (n != ((len(y) >= oy+1LL) ? 1+(len(y)-oy-1)/llabs(iy) : 0)){
             PyErr_SetString(PyExc_ValueError, "arrays have unequal "
                 "default lengths");
             return NULL;
         }
     }
 
-    if (n && len(x) < ox + 1 + (n-1)*abs(ix)) err_buf_len("x");
-    if (n && len(y) < oy + 1 + (n-1)*abs(iy)) err_buf_len("y");
+    if (n && len(x) < ox+1LL + (n-1)*llabs(ix)) err_buf_len("x");
+    if (n && len(y) < oy+1LL + (n-1)*llabs(iy)) err_buf_len("y");
 
     switch (MAT_ID(x)){
         case DOUBLE:
@@ -620,16 +620,16 @@ static PyObject* dotu(PyObject *self, PyObject *args, PyObject *kwrds)
     if (oy < 0) err_nn_int("offsety");
 
     if (n<0){
-        n = (len(x) >= ox+1) ? 1+(len(x)-ox-1)/abs(ix) : 0;
-        if (n != ((len(y) >= oy+1) ? 1+(len(y)-oy-1)/abs(iy) : 0)){
+        n = (len(x) >= ox+1LL) ? 1+(len(x)-ox-1)/llabs(ix) : 0;
+        if (n != ((len(y) >= oy+1LL) ? 1+(len(y)-oy-1)/llabs(iy) : 0)){
             PyErr_SetString(PyExc_ValueError, "arrays have unequal "
                 "default lengths");
             return NULL;
         }
     }
 
-    if (n && len(x) < ox + 1 + (n-1)*abs(ix)) err_buf_len("x");
-    if (n && len(y) < oy + 1 + (n-1)*abs(iy)) err_buf_len("y");
+    if (n && len(x) < ox+1LL + (n-1)*llabs(ix)) err_buf_len("x");
+    if (n && len(y) < oy+1LL + (n-1)*llabs(iy)) err_buf_len("y");
 
     switch (MAT_ID(x)){
         case DOUBLE:
@@ -708,9 +708,9 @@ static PyObject* nrm2(PyObject *self, PyObject *args, PyObject *kwrds)
     if (!Matrix_Check(x)) err_mtrx("x");
     if (ix <= 0) err_p_int("incx");
     if (ox < 0) err_nn_int("offsetx");
-    if (n < 0) n = (len(x) >= ox+1) ? 1+(len(x)-ox-1)/ix : 0;
+    if (n < 0) n = (len(x) >= ox+1LL) ? 1+(len(x)-ox-1)/ix : 0;
     if (n == 0) return Py_BuildValue("d", 0.0);
-    if (len(x) < ox + 1+(n-1)*ix) err_buf_len("x");
+    if (len(x) < ox+1LL+(n-1LL)*ix) err_buf_len("x");
 
     switch (MAT_ID(x)){
         case DOUBLE:
@@ -751,9 +751,9 @@ static PyObject* asum(PyObject *self, PyObject *args, PyObject *kwrds)
     if (!Matrix_Check(x)) err_mtrx("x");
     if (ix <= 0) err_p_int("inc");
     if (ox < 0) err_nn_int("offset");
-    if (n < 0) n = (len(x) >= ox+1) ? 1+(len(x)-ox-1)/ix : 0;
+    if (n < 0) n = (len(x) >= ox+1LL) ? 1+(len(x)-ox-1)/ix : 0;
     if (n == 0) return Py_BuildValue("d", 0.0);
-    if (len(x) < ox + 1+(n-1)*ix) err_buf_len("x");
+    if (len(x) < ox+1LL+(n-1LL)*ix) err_buf_len("x");
 
     double val;
     switch (MAT_ID(x)){
@@ -802,9 +802,9 @@ static PyObject* iamax(PyObject *self, PyObject *args, PyObject *kwrds)
     if (!Matrix_Check(x)) err_mtrx("x");
     if (ix <= 0) err_p_int("inc");
     if (ox < 0) err_nn_int("offset");
-    if (n < 0) n = (len(x) >= ox+1) ? 1+(len(x)-ox-1)/ix : 0;
+    if (n < 0) n = (len(x) >= ox+1LL) ? 1+(len(x)-ox-1)/ix : 0;
     if (n == 0) return Py_BuildValue("i", 0);
-    if (len(x) < ox + 1+(n-1)*ix) err_buf_len("x");
+    if (len(x) < ox+1LL+(n-1LL)*ix) err_buf_len("x");
 
 #if PY_MAJOR_VERSION >= 3
     int val;
@@ -916,17 +916,17 @@ static PyObject* gemv(PyObject *self, PyObject *args, PyObject *kwrds)
     if (ldA < MAX(1,m)) err_ld("ldA");
 
     if (oA < 0) err_nn_int("offsetA");
-    if (n > 0 && m > 0 && oA + (n-1)*ldA + m > len(A)) err_buf_len("A");
+    if (n > 0 && m > 0 && oA + (n-1LL)*ldA + m > len(A)) err_buf_len("A");
 
     if (ox < 0) err_nn_int("offsetx");
-    if ((trans == 'N' && n > 0 && ox + (n-1)*abs(ix) + 1 > len(x)) ||
+    if ((trans == 'N' && n > 0 && ox + (n-1)*llabs(ix) + 1 > len(x)) ||
 	((trans == 'T' || trans == 'C') && m > 0 &&
-        ox + (m-1)*abs(ix) + 1 > len(x))) err_buf_len("x");
+        ox + (m-1)*llabs(ix) + 1 > len(x))) err_buf_len("x");
 
     if (oy < 0) err_nn_int("offsety");
-    if ((trans == 'N' && oy + (m-1)*abs(iy) + 1 > len(y)) ||
+    if ((trans == 'N' && oy + (m-1)*llabs(iy) + 1 > len(y)) ||
         ((trans == 'T' || trans == 'C') &&
-        oy + (n-1)*abs(iy) + 1 > len(y))) err_buf_len("y");
+        oy + (n-1)*llabs(iy) + 1 > len(y))) err_buf_len("y");
 
     if (ao && number_from_pyobject(ao, &a, MAT_ID(x)))
         err_type("alpha");
@@ -1068,19 +1068,19 @@ static PyObject* gbmv(PyObject *self, PyObject *args, PyObject *kwrds)
     if (ku < 0) err_nn_int("ku");
 
     if (ldA == 0) ldA = A->nrows;
-    if (ldA < kl+ku+1) err_ld("ldA");
+    if (ldA < 1LL*kl+ku+1) err_ld("ldA");
 
     if (oA < 0) err_nn_int("offsetA");
-    if (m>0 && n>0 && oA + (n-1)*ldA + kl + ku + 1 > len(A))
+    if (m>0 && n>0 && oA + (n-1LL)*ldA + kl + ku + 1 > len(A))
         err_buf_len("A");
     if (ox < 0) err_nn_int("offsetx");
-    if ((trans == 'N' && n > 0 && ox + (n-1)*abs(ix) + 1 > len(x)) ||
+    if ((trans == 'N' && n > 0 && ox + (n-1)*llabs(ix) + 1 > len(x)) ||
         ((trans == 'T' || trans == 'C') && m > 0 &&
-        ox + (m-1)*abs(ix) + 1 > len(x))) err_buf_len("x");
+        ox + (m-1)*llabs(ix) + 1 > len(x))) err_buf_len("x");
     if (oy < 0) err_nn_int("offsety");
-    if ((trans == 'N' && oy + (m-1)*abs(iy) + 1 > len(y)) ||
+    if ((trans == 'N' && oy + (m-1)*llabs(iy) + 1 > len(y)) ||
 	((trans == 'T' || trans == 'C') &&
-        oy + (n-1)*abs(iy) + 1 > len(y))) err_buf_len("y");
+        oy + (n-1)*llabs(iy) + 1 > len(y))) err_buf_len("y");
 
     if (ao && number_from_pyobject(ao, &a, MAT_ID(x)))
         err_type("alpha");
@@ -1212,11 +1212,11 @@ static PyObject* symv(PyObject *self, PyObject *args, PyObject *kwrds)
     if (ldA == 0) ldA = MAX(1,A->nrows);
     if (ldA < MAX(1,n)) err_ld("ldA");
     if (oA < 0) err_nn_int("offsetA");
-    if (oA + (n-1)*ldA + n > len(A)) err_buf_len("A");
+    if (oA + (n-1LL)*ldA + n > len(A)) err_buf_len("A");
     if (ox < 0) err_nn_int("offsetx");
-    if (ox + (n-1)*abs(ix) + 1 > len(x)) err_buf_len("x");
+    if (ox + (n-1)*llabs(ix) + 1 > len(x)) err_buf_len("x");
     if (oy < 0) err_nn_int("offsety");
-    if (oy + (n-1)*abs(iy) + 1 > len(y)) err_buf_len("y");
+    if (oy + (n-1)*llabs(iy) + 1 > len(y)) err_buf_len("y");
 
     if (ao && number_from_pyobject(ao, &a, MAT_ID(x)))
         err_type("alpha");
@@ -1321,11 +1321,11 @@ static PyObject* hemv(PyObject *self, PyObject *args, PyObject *kwrds)
     if (ldA == 0) ldA = MAX(1,A->nrows);
     if (ldA < MAX(1,n)) err_ld("ldA");
     if (oA < 0) err_nn_int("offsetA");
-    if (oA + (n-1)*ldA + n > len(A)) err_buf_len("A");
+    if (oA + (n-1LL)*ldA + n > len(A)) err_buf_len("A");
     if (ox < 0) err_nn_int("offsetx");
-    if (ox + (n-1)*abs(ix) + 1 > len(x)) err_buf_len("x");
+    if (ox + (n-1)*llabs(ix) + 1 > len(x)) err_buf_len("x");
     if (oy < 0) err_nn_int("offsety");
-    if (oy + (n-1)*abs(iy) + 1 > len(y)) err_buf_len("y");
+    if (oy + (n-1)*llabs(iy) + 1 > len(y)) err_buf_len("y");
 
     if (ao && number_from_pyobject(ao, &a, MAT_ID(x)))
         err_type("alpha");
@@ -1432,14 +1432,14 @@ static PyObject* sbmv(PyObject *self, PyObject *args, PyObject *kwrds)
 
     if (k < 0) k = MAX(0, A->nrows-1);
     if (ldA == 0) ldA = A->nrows;
-    if (ldA < 1+k) err_ld("ldA");
+    if (ldA < 1LL+k) err_ld("ldA");
 
     if (oA < 0) err_nn_int("offsetA");
-    if (oA + (n-1)*ldA + k+1 > len(A)) err_buf_len("A");
+    if (oA + (n-1LL)*ldA + k+1 > len(A)) err_buf_len("A");
     if (ox < 0) err_nn_int("offsetx");
-    if (ox + (n-1)*abs(ix) + 1 > len(x)) err_buf_len("x");
+    if (ox + (n-1)*llabs(ix) + 1 > len(x)) err_buf_len("x");
     if (oy < 0) err_nn_int("offsety");
-    if (oy + (n-1)*abs(iy) + 1 > len(y)) err_buf_len("y");
+    if (oy + (n-1)*llabs(iy) + 1 > len(y)) err_buf_len("y");
 
     if (ao && number_from_pyobject(ao, &a, MAT_ID(x)))
         err_type("alpha");
@@ -1535,14 +1535,14 @@ static PyObject* hbmv(PyObject *self, PyObject *args, PyObject *kwrds)
 
     if (k < 0) k = MAX(0, A->nrows-1);
     if (ldA == 0) ldA = A->nrows;
-    if (ldA < 1+k) err_ld("ldA");
+    if (ldA < 1LL+k) err_ld("ldA");
 
     if (oA < 0) err_nn_int("offsetA");
-    if (oA + (n-1)*ldA + k+1 > len(A)) err_buf_len("A");
+    if (oA + (n-1LL)*ldA + k+1 > len(A)) err_buf_len("A");
     if (ox < 0) err_nn_int("offsetx");
-    if (ox + (n-1)*abs(ix) + 1 > len(x)) err_buf_len("x");
+    if (ox + (n-1)*llabs(ix) + 1 > len(x)) err_buf_len("x");
     if (oy < 0) err_nn_int("offsety");
-    if (oy + (n-1)*abs(iy) + 1 > len(y)) err_buf_len("y");
+    if (oy + (n-1)*llabs(iy) + 1 > len(y)) err_buf_len("y");
 
     if (ao && number_from_pyobject(ao, &a, MAT_ID(x)))
         err_type("alpha");
@@ -1652,9 +1652,9 @@ static PyObject* trmv(PyObject *self, PyObject *args, PyObject *kwrds)
     if (ldA == 0) ldA = MAX(1,A->nrows);
     if (ldA < MAX(1,n)) err_ld("ldA");
     if (oA < 0) err_nn_int("offsetA");
-    if (oA + (n-1)*ldA + n > len(A)) err_buf_len("A");
+    if (oA + (n-1LL)*ldA + n > len(A)) err_buf_len("A");
     if (ox < 0) err_nn_int("offsetx");
-    if (ox + (n-1)*abs(ix) + 1 > len(x)) err_buf_len("offsetx");
+    if (ox + (n-1)*llabs(ix) + 1 > len(x)) err_buf_len("offsetx");
 
     switch (MAT_ID(x)){
         case DOUBLE:
@@ -1747,12 +1747,12 @@ static PyObject* tbmv(PyObject *self, PyObject *args, PyObject *kwrds)
     if (k < 0) k = MAX(0,A->nrows-1);
 
     if (ldA == 0) ldA = A->nrows;
-    if (ldA < k+1)  err_ld("ldA");
+    if (ldA < k+1LL)  err_ld("ldA");
 
     if (oA < 0) err_nn_int("offsetA");
-    if (oA + (n-1)*ldA + k + 1 > len(A)) err_buf_len("A");
+    if (oA + (n-1LL)*ldA + k + 1 > len(A)) err_buf_len("A");
     if (ox < 0) err_nn_int("offsetx");
-    if (ox + (n-1)*abs(ix) + 1 > len(x)) err_buf_len("x");
+    if (ox + (n-1)*llabs(ix) + 1 > len(x)) err_buf_len("x");
 
     switch (MAT_ID(x)){
         case DOUBLE:
@@ -1851,9 +1851,9 @@ static PyObject* trsv(PyObject *self, PyObject *args, PyObject *kwrds)
     if (ldA < MAX(1,n)) err_ld("ldA");
 
     if (oA < 0) err_nn_int("offsetA");
-    if (oA + (n-1)*ldA + n > len(A)) err_buf_len("A");
+    if (oA + (n-1LL)*ldA + n > len(A)) err_buf_len("A");
     if (ox < 0) err_nn_int("offsetx");
-    if (ox + (n-1)*abs(ix) + 1 > len(x)) err_buf_len("x");
+    if (ox + (n-1)*llabs(ix) + 1 > len(x)) err_buf_len("x");
 
     switch (MAT_ID(x)){
         case DOUBLE:
@@ -1946,12 +1946,12 @@ static PyObject* tbsv(PyObject *self, PyObject *args, PyObject *kwrds)
     if (k < 0) k = MAX(0, A->nrows-1);
 
     if (ldA == 0) ldA = A->nrows;
-    if (ldA < k+1) err_ld("ldA");
+    if (ldA < k+1LL) err_ld("ldA");
 
     if (oA < 0) err_nn_int("offsetA");
-    if (oA + (n-1)*ldA + k + 1 > len(A)) err_buf_len("A");
+    if (oA + (n-1LL)*ldA + k + 1 > len(A)) err_buf_len("A");
     if (ox < 0) err_nn_int("offsetx");
-    if (ox + (n-1)*abs(ix) + 1 > len(x)) err_buf_len("x");
+    if (ox + (n-1)*llabs(ix) + 1 > len(x)) err_buf_len("x");
 
     switch (MAT_ID(x)){
         case DOUBLE:
@@ -2029,11 +2029,11 @@ static PyObject* ger(PyObject *self, PyObject *args, PyObject *kwrds)
     if (ldA < MAX(1,m)) err_ld("ldA");
 
     if (oA < 0) err_nn_int("offsetA");
-    if (oA + (n-1)*ldA + m > len(A)) err_buf_len("A");
+    if (oA + (n-1LL)*ldA + m > len(A)) err_buf_len("A");
     if (ox < 0) err_nn_int("offsetx");
-    if (ox + (m-1)*abs(ix) + 1 > len(x)) err_buf_len("x");
+    if (ox + (m-1)*llabs(ix) + 1 > len(x)) err_buf_len("x");
     if (oy < 0) err_nn_int("offsety");
-    if (oy + (n-1)*abs(iy) + 1 > len(y)) err_buf_len("y");
+    if (oy + (n-1)*llabs(iy) + 1 > len(y)) err_buf_len("y");
 
     if (ao && number_from_pyobject(ao, &a, MAT_ID(x)))
         err_type("alpha");
@@ -2120,11 +2120,11 @@ static PyObject* geru(PyObject *self, PyObject *args, PyObject *kwrds)
     if (ldA < MAX(1,m)) err_ld("ldA");
 
     if (oA < 0) err_nn_int("offsetA");
-    if (oA + (n-1)*ldA + m > len(A)) err_buf_len("A");
+    if (oA + (n-1LL)*ldA + m > len(A)) err_buf_len("A");
     if (ox < 0) err_nn_int("offsetx");
-    if (ox + (m-1)*abs(ix) + 1 > len(x)) err_buf_len("x");
+    if (ox + (m-1)*llabs(ix) + 1 > len(x)) err_buf_len("x");
     if (oy < 0) err_nn_int("offsety");
-    if (oy + (n-1)*abs(iy) + 1 > len(y)) err_buf_len("y");
+    if (oy + (n-1)*llabs(iy) + 1 > len(y)) err_buf_len("y");
 
     if (ao && number_from_pyobject(ao, &a, MAT_ID(x)))
         err_type("alpha");
@@ -2221,9 +2221,9 @@ static PyObject* syr(PyObject *self, PyObject *args, PyObject *kwrds)
     if (ldA < MAX(1,n)) err_ld("ldA");
 
     if (oA < 0) err_nn_int("offsetA");
-    if (oA + (n-1)*ldA + n > len(A)) err_buf_len("A");
+    if (oA + (n-1LL)*ldA + n > len(A)) err_buf_len("A");
     if (ox < 0) err_nn_int("offsetx");
-    if (ox + (n-1)*abs(ix) + 1 > len(x)) err_buf_len("x");
+    if (ox + (n-1)*llabs(ix) + 1 > len(x)) err_buf_len("x");
 
     if (uplo != 'L' && uplo != 'U') err_char("uplo", "'L', 'U'");
 
@@ -2309,9 +2309,9 @@ static PyObject* her(PyObject *self, PyObject *args, PyObject *kwrds)
     if (ldA < MAX(1,n)) err_ld("ldA");
 
     if (oA < 0) err_nn_int("offsetA");
-    if (oA + (n-1)*ldA + n > len(A)) err_buf_len("A");
+    if (oA + (n-1LL)*ldA + n > len(A)) err_buf_len("A");
     if (ox < 0) err_nn_int("offsetx");
-    if (ox + (n-1)*abs(ix) + 1 > len(x)) err_buf_len("x");
+    if (ox + (n-1)*llabs(ix) + 1 > len(x)) err_buf_len("x");
 
     if (uplo != 'L' && uplo != 'U') err_char("uplo", "'L', 'U'");
 
@@ -2410,11 +2410,11 @@ static PyObject* syr2(PyObject *self, PyObject *args, PyObject *kwrds)
     if (ldA == 0) ldA = MAX(1,A->nrows);
     if (ldA < MAX(1,n)) err_ld("ldA");
     if (oA < 0) err_nn_int("offsetA");
-    if (oA + (n-1)*ldA + n > len(A)) err_buf_len("A");
+    if (oA + (n-1LL)*ldA + n > len(A)) err_buf_len("A");
     if (ox < 0) err_nn_int("offsetx");
-    if (ox + (n-1)*abs(ix) + 1 > len(x)) err_buf_len("x");
+    if (ox + (n-1)*llabs(ix) + 1 > len(x)) err_buf_len("x");
     if (oy < 0) err_nn_int("offsety");
-    if (oy + (n-1)*abs(iy) + 1 > len(y)) err_buf_len("y");
+    if (oy + (n-1)*llabs(iy) + 1 > len(y)) err_buf_len("y");
 
     if (uplo != 'L' && uplo != 'U') err_char("uplo", "'L','U'");
 
@@ -2508,11 +2508,11 @@ static PyObject* her2(PyObject *self, PyObject *args, PyObject *kwrds)
     if (ldA == 0) ldA = MAX(1,A->nrows);
     if (ldA < MAX(1,n)) err_ld("ldA");
     if (oA < 0) err_nn_int("offsetA");
-    if (oA + (n-1)*ldA + n > len(A)) err_buf_len("A");
+    if (oA + (n-1LL)*ldA + n > len(A)) err_buf_len("A");
     if (ox < 0) err_nn_int("offsetx");
-    if (ox + (n-1)*abs(ix) + 1 > len(x)) err_buf_len("x");
+    if (ox + (n-1)*llabs(ix) + 1 > len(x)) err_buf_len("x");
     if (oy < 0) err_nn_int("offsety");
-    if (oy + (n-1)*abs(iy) + 1 > len(y)) err_buf_len("y");
+    if (oy + (n-1)*llabs(iy) + 1 > len(y)) err_buf_len("y");
 
     if (uplo != 'L' && uplo != 'U') err_char("uplo", "'L','U'");
 
@@ -2658,15 +2658,15 @@ static PyObject* gemm(PyObject *self, PyObject *args, PyObject *kwrds)
     if (ldC < MAX(1,m)) err_ld("ldB");
 
     if (oA < 0) err_nn_int("offsetA");
-    if (k > 0 && ((transA == 'N' && oA + (k-1)*ldA + m > len(A)) ||
+    if (k > 0 && ((transA == 'N' && oA + (k-1LL)*ldA + m > len(A)) ||
         ((transA == 'T' || transA == 'C') &&
-        oA + (m-1)*ldA + k > len(A)))) err_buf_len("A");
+        oA + (m-1LL)*ldA + k > len(A)))) err_buf_len("A");
     if (oB < 0) err_nn_int("offsetB");
-    if (k > 0 && ((transB == 'N' && oB + (n-1)*ldB + k > len(B)) ||
+    if (k > 0 && ((transB == 'N' && oB + (n-1LL)*ldB + k > len(B)) ||
         ((transB == 'T' || transB == 'C') &&
-        oB + (k-1)*ldB + n > len(B)))) err_buf_len("B");
+        oB + (k-1LL)*ldB + n > len(B)))) err_buf_len("B");
     if (oC < 0) err_nn_int("offsetC");
-    if (oC + (n-1)*ldC + m > len(C)) err_buf_len("C");
+    if (oC + (n-1LL)*ldC + m > len(C)) err_buf_len("C");
 
     if (ao && number_from_pyobject(ao, &a, MAT_ID(A)))
         err_type("alpha");
@@ -2810,12 +2810,12 @@ static PyObject* symm(PyObject *self, PyObject *args, PyObject *kwrds)
     if (ldC < MAX(1,m)) err_ld("ldC");
 
     if (oA < 0) err_nn_int("offsetA");
-    if ((side == 'L' && oA + (m-1)*ldA + m > len(A)) ||
-        (side == 'R' && oA + (n-1)*ldA + n > len(A))) err_buf_len("A");
+    if ((side == 'L' && oA + (m-1LL)*ldA + m > len(A)) ||
+        (side == 'R' && oA + (n-1LL)*ldA + n > len(A))) err_buf_len("A");
     if (oB < 0) err_nn_int("offsetB");
-    if (oB + (n-1)*ldB + m > len(B)) err_buf_len("B");
+    if (oB + (n-1LL)*ldB + m > len(B)) err_buf_len("B");
     if (oC < 0) err_nn_int("offsetC");
-    if (oC + (n-1)*ldC + m > len(C)) err_buf_len("C");
+    if (oC + (n-1LL)*ldC + m > len(C)) err_buf_len("C");
 
     if (ao && number_from_pyobject(ao, &a, MAT_ID(A)))
         err_type("alpha");
@@ -2957,12 +2957,12 @@ static PyObject* hemm(PyObject *self, PyObject *args, PyObject *kwrds)
     if (ldC < MAX(1,m)) err_ld("ldC");
 
     if (oA < 0) err_nn_int("offsetA");
-    if ((side == 'L' && oA + (m-1)*ldA + m > len(A)) ||
-        (side == 'R' && oA + (n-1)*ldA + n > len(A))) err_buf_len("A");
+    if ((side == 'L' && oA + (m-1LL)*ldA + m > len(A)) ||
+        (side == 'R' && oA + (n-1LL)*ldA + n > len(A))) err_buf_len("A");
     if (oB < 0) err_nn_int("offsetB");
-    if (oB + (n-1)*ldB + m > len(B)) err_buf_len("B");
+    if (oB + (n-1LL)*ldB + m > len(B)) err_buf_len("B");
     if (oC < 0) err_nn_int("offsetC");
-    if (oC + (n-1)*ldC + m > len(C)) err_buf_len("C");
+    if (oC + (n-1LL)*ldC + m > len(C)) err_buf_len("C");
 
     if (ao && number_from_pyobject(ao, &a, MAT_ID(A)))
         err_type("alpha");
@@ -3082,12 +3082,12 @@ static PyObject* syrk(PyObject *self, PyObject *args, PyObject *kwrds)
     if (ldC == 0) ldC = MAX(1,C->nrows);
     if (ldC < MAX(1,n)) err_ld("ldC");
     if (oA < 0) err_nn_int("offsetA");
-    if (k > 0 && ((trans == 'N' && oA + (k-1)*ldA + n > len(A)) ||
+    if (k > 0 && ((trans == 'N' && oA + (k-1LL)*ldA + n > len(A)) ||
         ((trans == 'T' || trans == 'C') &&
-	oA + (n-1)*ldA + k > len(A))))
+	oA + (n-1LL)*ldA + k > len(A))))
         err_buf_len("A");
     if (oC < 0) err_nn_int("offsetC");
-    if (oC + (n-1)*ldC + n > len(C)) err_buf_len("C");
+    if (oC + (n-1LL)*ldC + n > len(C)) err_buf_len("C");
 
     if (ao && number_from_pyobject(ao, &a, MAT_ID(A)))
         err_type("alpha");
@@ -3204,12 +3204,12 @@ static PyObject* herk(PyObject *self, PyObject *args, PyObject *kwrds)
     if (ldC == 0) ldC = MAX(1,C->nrows);
     if (ldC < MAX(1,n)) err_ld("ldC");
     if (oA < 0) err_nn_int("offsetA");
-    if (k > 0 && ((trans == 'N' && oA + (k-1)*ldA + n > len(A)) ||
+    if (k > 0 && ((trans == 'N' && oA + (k-1LL)*ldA + n > len(A)) ||
         ((trans == 'T' || trans == 'C') &&
-	oA + (n-1)*ldA + k > len(A))))
+	oA + (n-1LL)*ldA + k > len(A))))
         err_buf_len("A");
     if (oC < 0) err_nn_int("offsetC");
-    if (oC + (n-1)*ldC + n > len(C)) err_buf_len("C");
+    if (oC + (n-1LL)*ldC + n > len(C)) err_buf_len("C");
 
     if (ao && number_from_pyobject(ao, &a, DOUBLE)) err_type("alpha");
     if (bo && number_from_pyobject(bo, &b, DOUBLE)) err_type("beta");
@@ -3349,17 +3349,17 @@ static PyObject* syr2k(PyObject *self, PyObject *args, PyObject *kwrds)
     if (ldC < MAX(1,n)) err_ld("ldC");
 
     if (oA < 0) err_nn_int("offsetA");
-    if (k > 0 && ((trans == 'N' && oA + (k-1)*ldA + n > len(A)) ||
+    if (k > 0 && ((trans == 'N' && oA + (k-1LL)*ldA + n > len(A)) ||
         ((trans == 'T' || trans == 'C') &&
-	oA + (n-1)*ldA + k > len(A))))
+	oA + (n-1LL)*ldA + k > len(A))))
         err_buf_len("A");
     if (oB < 0) err_nn_int("offsetB");
-    if (k > 0 && ((trans == 'N' && oB + (k-1)*ldB + n > len(B)) ||
+    if (k > 0 && ((trans == 'N' && oB + (k-1LL)*ldB + n > len(B)) ||
         ((trans == 'T' || trans == 'C') &&
-	oB + (n-1)*ldB + k > len(B))))
+	oB + (n-1LL)*ldB + k > len(B))))
         err_buf_len("B");
     if (oC < 0) err_nn_int("offsetC");
-    if (oC + (n-1)*ldC + n > len(C))  err_buf_len("C");
+    if (oC + (n-1LL)*ldC + n > len(C))  err_buf_len("C");
 
 
     if (ao && number_from_pyobject(ao, &a, MAT_ID(A)))
@@ -3509,17 +3509,17 @@ static PyObject* her2k(PyObject *self, PyObject *args, PyObject *kwrds)
     if (ldC < MAX(1,n)) err_ld("ldC");
 
     if (oA < 0) err_nn_int("offsetA");
-    if (k > 0 && ((trans == 'N' && oA + (k-1)*ldA + n > len(A)) ||
+    if (k > 0 && ((trans == 'N' && oA + (k-1LL)*ldA + n > len(A)) ||
         ((trans == 'T' || trans == 'C') &&
-	oA + (n-1)*ldA + k > len(A))))
+	oA + (n-1LL)*ldA + k > len(A))))
         err_buf_len("A");
     if (oB < 0) err_nn_int("offsetB");
-    if (k > 0 && ((trans == 'N' && oB + (k-1)*ldB + n > len(B)) ||
+    if (k > 0 && ((trans == 'N' && oB + (k-1LL)*ldB + n > len(B)) ||
         ((trans == 'T' || trans == 'C') &&
-	oB + (n-1)*ldB + k > len(B))))
+	oB + (n-1LL)*ldB + k > len(B))))
         err_buf_len("B");
     if (oC < 0) err_nn_int("offsetC");
-    if (oC + (n-1)*ldC + n > len(C))  err_buf_len("C");
+    if (oC + (n-1LL)*ldC + n > len(C))  err_buf_len("C");
 
 
     if (ao && number_from_pyobject(ao, &a, MAT_ID(A)))
@@ -3658,10 +3658,10 @@ static PyObject* trmm(PyObject *self, PyObject *args, PyObject *kwrds)
     if (ldB == 0) ldB = MAX(1,B->nrows);
     if (ldB < MAX(1, m)) err_ld("ldB");
     if (oA < 0) err_nn_int("offsetA");
-    if ((side == 'L' && oA + (m-1)*ldA + m > len(A)) ||
-        (side == 'R' && oA + (n-1)*ldA + n > len(A))) err_buf_len("A");
+    if ((side == 'L' && oA + (m-1LL)*ldA + m > len(A)) ||
+        (side == 'R' && oA + (n-1LL)*ldA + n > len(A))) err_buf_len("A");
     if (oB < 0) err_nn_int("offsetB");
-    if (oB + (n-1)*ldB + m > len(B)) err_buf_len("B");
+    if (oB + (n-1LL)*ldB + m > len(B)) err_buf_len("B");
 
     if (ao && number_from_pyobject(ao, &a, MAT_ID(A)))
         err_type("alpha");
@@ -3799,10 +3799,10 @@ static PyObject* trsm(PyObject *self, PyObject *args, PyObject *kwrds)
     if (ldB == 0) ldB = MAX(1,B->nrows);
     if (ldB < MAX(1,m)) err_ld("ldB");
     if (oA < 0) err_nn_int("offsetA");
-    if ((side == 'L' && oA + (m-1)*ldA + m > len(A)) ||
-        (side == 'R' && oA + (n-1)*ldA + n > len(A))) err_buf_len("A");
+    if ((side == 'L' && oA + (m-1LL)*ldA + m > len(A)) ||
+        (side == 'R' && oA + (n-1LL)*ldA + n > len(A))) err_buf_len("A");
     if (oB < 0) err_nn_int("offsetB");
-    if (oB < 0 || oB + (n-1)*ldB + m > len(B)) err_buf_len("B");
+    if (oB < 0 || oB + (n-1LL)*ldB + m > len(B)) err_buf_len("B");
 
     if (ao && number_from_pyobject(ao, &a, MAT_ID(A)))
         err_type("alpha");
