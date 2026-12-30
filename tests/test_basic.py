@@ -154,6 +154,25 @@ class TestBasic(unittest.TestCase):
         with self.assertRaises(OverflowError):
             s * matrix(1.0, (1, 2))
 
+    def test_sparse_product_negative_incy(self):
+        """beta must scale y when the increment of y is negative"""
+        from kvxopt import base, matrix, sparse
+
+        for tc in ('d', 'z'):
+            A = matrix([1, 2, 2, 5], (2, 2), tc)
+            x = matrix([1, 2], (2, 1), tc)
+            for M in (A, sparse(A)):
+                for product in (base.gemv, base.symv):
+                    y = matrix([100, 200], (2, 1), tc)
+                    product(M, x, y, beta=0.5, incy=-1)
+                    self.assertEqual(list(y), [62.0, 105.0])
+                    product(M, x, y, incy=-1)
+                    self.assertEqual(list(y), [12.0, 5.0])
+            # No columns: y := beta*y
+            y = matrix([100, 200], (2, 1), tc)
+            base.gemv(A, x, y, n=0, beta=0.5, incy=-1)
+            self.assertEqual(list(y), [50.0, 100.0])
+
 
 if __name__ == '__main__':
     unittest.main()

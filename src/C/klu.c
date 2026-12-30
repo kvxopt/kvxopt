@@ -191,7 +191,7 @@ static PyObject* linsolve(PyObject *self, PyObject *args,
     // Symbolic factorization
 
     Py_BEGIN_ALLOW_THREADS
-    Symbolic = KLUD(analyze)(n, SP_COL(A), SP_ROW(A), &Common);
+    Symbolic = KLUD(analyze)(n, SS_COL(A), SS_ROW(A), &Common);
     Py_END_ALLOW_THREADS
 
     if (Common.status != KLU_OK) {
@@ -209,9 +209,9 @@ static PyObject* linsolve(PyObject *self, PyObject *args,
 
     Py_BEGIN_ALLOW_THREADS
     if (SP_ID(A) == DOUBLE)
-        Numeric = KLUD(factor)(SP_COL(A), SP_ROW(A), SP_VAL(A), Symbolic, &Common);
+        Numeric = KLUD(factor)(SS_COL(A), SS_ROW(A), SP_VAL(A), Symbolic, &Common);
     else
-        Numeric = KLUZ(factor)(SP_COL(A), SP_ROW(A), SP_VAL(A), Symbolic, &Common);
+        Numeric = KLUZ(factor)(SS_COL(A), SS_ROW(A), SP_VAL(A), Symbolic, &Common);
     Py_END_ALLOW_THREADS
 
     if (Common.status != KLU_OK) {
@@ -313,7 +313,7 @@ static PyObject* symbolic(PyObject *self, PyObject *args)
     KLUD(defaults)(&CommonFree);
 
     Py_BEGIN_ALLOW_THREADS
-    Symbolic = KLUD(analyze)(n, SP_COL(A), SP_ROW(A), &Common);
+    Symbolic = KLUD(analyze)(n, SS_COL(A), SS_ROW(A), &Common);
     Py_END_ALLOW_THREADS
     if (Common.status == KLU_OK) {
         /* Symbolic is the same for DOUBLE and COMPLEX cases. Only make
@@ -322,11 +322,11 @@ static PyObject* symbolic(PyObject *self, PyObject *args)
         if (SP_ID(A) == DOUBLE)
             return (PyObject *) PyCapsule_New(
                        (void *) Symbolic, "KLU SYM D FACTOR",
-                       (PyCapsule_Destructor) &free_klu_symbolic);
+                       free_klu_symbolic);
         else
             return (PyObject *) PyCapsule_New(
                        (void *) Symbolic, "KLU SYM Z FACTOR",
-                       (PyCapsule_Destructor) &free_klu_symbolic);
+                       free_klu_symbolic);
     }
     else
         KLUD(free_symbolic)(&Symbolic, &CommonFree);
@@ -387,13 +387,13 @@ static PyObject* numeric(PyObject *self, PyObject *args, PyObject *kwrds)
         if (check_symbolic(A, Fsptr) < 0) return NULL;
 
         Py_BEGIN_ALLOW_THREADS
-        Numeric = KLUD(factor)(SP_COL(A), SP_ROW(A), SP_VAL(A), Fsptr, &Common);
+        Numeric = KLUD(factor)(SS_COL(A), SS_ROW(A), SP_VAL(A), Fsptr, &Common);
         Py_END_ALLOW_THREADS
 
         if (Common.status == KLU_OK)
             return (PyObject *) PyCapsule_New(
                        (void *)Numeric, descrdFn,
-                       (PyCapsule_Destructor) &free_klu_d_numeric);
+                       free_klu_d_numeric);
 
         else
             KLUD(free_numeric)(&Numeric, &CommonFree);
@@ -407,13 +407,13 @@ static PyObject* numeric(PyObject *self, PyObject *args, PyObject *kwrds)
         if (check_symbolic(A, Fsptr) < 0) return NULL;
 
         Py_BEGIN_ALLOW_THREADS
-        Numeric = KLUZ(factor)(SP_COL(A), SP_ROW(A), SP_VAL(A), Fsptr, &Common);
+        Numeric = KLUZ(factor)(SS_COL(A), SS_ROW(A), SP_VAL(A), Fsptr, &Common);
         Py_END_ALLOW_THREADS
 
         if (Common.status == KLU_OK)
             return (PyObject *) PyCapsule_New(
                        (void *) Numeric, descrzFn,
-                       (PyCapsule_Destructor) &free_klu_z_numeric);
+                       free_klu_z_numeric);
 
         else
             KLUZ(free_numeric)(&Numeric, &CommonFree);
@@ -449,7 +449,7 @@ static PyObject* get_numeric(PyObject *self, PyObject *args, PyObject *kwrds)
     PyObject *Fn, *Fs, *r, *res;
     KLU(numeric) *numeric;
     KLU(symbolic) *symbolic;
-    int_t i, nn, *rt, *Pt, *Qt, lnz, unz, fnz;
+    ss_int_t i, nn, *rt, *Pt, *Qt, lnz, unz, fnz;
     int status;
     KLU(common) Common;
     double *Lx, *Lz, *Ux, *Uz, *Fx, *Fz;
@@ -502,12 +502,12 @@ static PyObject* get_numeric(PyObject *self, PyObject *args, PyObject *kwrds)
     L = SpMatrix_New(nn, nn, lnz, SP_ID(A));
     U = SpMatrix_New(nn, nn, unz, SP_ID(A));
     /* temporary space for the integer permutation vectors */
-    Pt = (int_t *) malloc(nn * sizeof(int_t));
-    Qt = (int_t *) malloc(nn * sizeof(int_t));
+    Pt = (ss_int_t *) malloc(nn * sizeof(ss_int_t));
+    Qt = (ss_int_t *) malloc(nn * sizeof(ss_int_t));
     R = SpMatrix_New(nn, nn, nn, DOUBLE);
     F = SpMatrix_New(nn, nn, fnz, SP_ID(A));
     /* We store r blocks as c array, then we can transform it into Python list */
-    rt = malloc((symbolic->nblocks+1) * sizeof(int_t));
+    rt = malloc((symbolic->nblocks+1) * sizeof(ss_int_t));
 
     /* KLU_extract does not handle packed complex arrays, thus we create
      * two auxiliary arrays for L, U and F
@@ -515,9 +515,9 @@ static PyObject* get_numeric(PyObject *self, PyObject *args, PyObject *kwrds)
     switch (SP_ID(A)) {
         case DOUBLE:
             status = KLUD(extract)(numeric, symbolic,
-                                  SP_COL(L), SP_ROW(L), SP_VALD(L),
-                                  SP_COL(U), SP_ROW(U), SP_VALD(U),
-                                  SP_COL(F), SP_ROW(F), SP_VALD(F),
+                                  SS_COL(L), SS_ROW(L), SP_VALD(L),
+                                  SS_COL(U), SS_ROW(U), SP_VALD(U),
+                                  SS_COL(F), SS_ROW(F), SP_VALD(F),
                                   Pt, Qt, SP_VALD(R), rt, &Common);
             break;
 
@@ -533,9 +533,9 @@ static PyObject* get_numeric(PyObject *self, PyObject *args, PyObject *kwrds)
             Fz = malloc(fnz * sizeof(double));
 
             status = KLUZ(extract)(numeric, symbolic,
-                                  SP_COL(L), SP_ROW(L), Lx, Lz,
-                                  SP_COL(U), SP_ROW(U), Ux, Uz,
-                                  SP_COL(F), SP_ROW(F), Fx, Fz,
+                                  SS_COL(L), SS_ROW(L), Lx, Lz,
+                                  SS_COL(U), SS_ROW(U), Ux, Uz,
+                                  SS_COL(F), SS_ROW(F), Fx, Fz,
                                   Pt, Qt, SP_VALD(R), rt, &Common);
 
             for(i = 0; i < lnz; i++){
@@ -782,7 +782,7 @@ static PyObject* get_det(PyObject *self, PyObject *args, PyObject *kwrds) {
     _Dcomplex *Uzdiag = NULL;
 #endif
 
-    int_t i, k, n, npiv, itmp, *P, *Q, *Wi;
+    ss_int_t i, k, n, npiv, itmp, *P, *Q, *Wi;
 
     if (!PyArg_ParseTuple(args, "OOO", &A, &Fs, &Fn))
         return NULL;
@@ -837,7 +837,7 @@ static PyObject* get_det(PyObject *self, PyObject *args, PyObject *kwrds) {
             det_c =  _Cmulcc(det_c, _Cmulcr(Uzdiag[k], Rs[k]));
 #endif
 
-    Wi = malloc(n * sizeof(int_t));
+    Wi = malloc(n * sizeof(ss_int_t));
 
     /* ---------------------------------------------------------------------- */
     /* determine if P and Q are odd or even permutations */

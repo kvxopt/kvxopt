@@ -515,7 +515,7 @@ def cpl(c, F, G = None, h = None, dims = None, A = None, b = None,
         if not operatorA and b.size[0] != A.size[0]:
             raise TypeError("'b' must have length %d" %A.size[0])
     if b is None and customy:  
-        raise ValueEror("use of non vector type for y requires b")
+        raise ValueError("use of non vector type for y requires b")
 
    
     # kktsolver(x, z, W) returns a routine for solving
@@ -717,7 +717,8 @@ def cpl(c, F, G = None, h = None, dims = None, A = None, b = None,
             pres0 = max(1.0, pres)
             dres0 = max(1.0, dres)
             gap0 = gap
-            theta1 = 1.0 / gap0
+            # The gap is zero if there are no inequalities.
+            theta1 = 1.0 / gap0 if gap0 else 0.0
             theta2 = 1.0 / resx0
             theta3 = 1.0 / resznl0
         phi = theta1 * gap + theta2 * resx + theta3 * resznl
@@ -978,7 +979,8 @@ def cpl(c, F, G = None, h = None, dims = None, A = None, b = None,
             #     lmbda o (dz + ds) = -lmbda o lmbda + sigma*mu*e.
             #
 
-            mu = gap / (mnl + dims['l'] + len(dims['q']) + sum(dims['s']))
+            mu = gap / max(1, mnl + dims['l'] + len(dims['q']) + 
+                sum(dims['s']))
 
             # ds = -lmbdasq + sigma * mu * e  
             blas.scal(0.0, ds)
@@ -1168,7 +1170,10 @@ def cpl(c, F, G = None, h = None, dims = None, A = None, b = None,
                         ( 0 <= relaxed_iters < MAX_RELAXED_ITERS or \
                         newphi <= phi + ALPHA * step * dphi ):
                         backtrack = False
-                        sigma = min(newgap/gap, (newgap/gap) ** EXPON)
+                        # The gap can underflow to zero.  Then mu is zero
+                        # and the value of sigma has no effect.
+                        sigma = min(newgap/gap, (newgap/gap) ** EXPON) \
+                            if gap else 0.0
                         eta = 0.0 
                     else:
                         step *= BETA
@@ -1729,7 +1734,7 @@ def cp(F, G = None, h = None, dims = None, A = None, b = None,
         if not operatorA and b.size[0] != A.size[0]:
             raise TypeError("'b' must have length %d" %A.size[0])
     if b is None and customy:  
-        raise ValueEror("use of non vector type for y requires b")
+        raise ValueError("use of non vector type for y requires b")
 
 
     if xnewcopy is None: xnewcopy = matrix 

@@ -37,7 +37,7 @@ extern int intOne;
 extern void (*write_num[])(void *, int, void *, int) ;
 extern int (*convert_num[])(void *, void *, int, int_t) ;
 extern PyObject * (*num2PyObject[])(void *, int) ;
-extern void (*scal[])(int *, number *, void *, int *) ;
+extern void (*scal[])(int *, void *, void *, int *) ;
 extern void (*axpy[])(int *, void *, void *, int *, void *, int *) ;
 extern void (*gemm[])(char *, char *, int *, int *, int *, void *,
     void *, int *, void *, int *, void *, void *, int *) ;
@@ -60,7 +60,7 @@ extern void * convert_mtx_alloc(matrix *, int) ;
 PyTypeObject spmatrix_tp ;
 spmatrix * SpMatrix_New(int_t, int_t, int_t, int ) ;
 
-extern void (*scal[])(int *, number *, void *, int *) ;
+extern void (*scal[])(int *, void *, void *, int *) ;
 extern void (*gemm[])(char *, char *, int *, int *, int *, void *, void *,
     int *, void *, int *, void *, void *, int *) ;
 extern void (*syrk[])(char *, char *, int *, int *, void *, void *,
@@ -1077,7 +1077,8 @@ static int sp_dgemv(char tA, int m, int n, number alpha, void *a, int oA,
   ccs *A = a;
   double *X = x, *Y = y;
 
-  scal[A->id]((tA == 'N' ? &m : &n), &beta, Y, &iy);
+  int abs_iy = ABS_INC(iy);  /* BLAS scal ignores negative increments */
+  scal[A->id]((tA == 'N' ? &m : &n), &beta, Y, &abs_iy);
 
   if (!m) return 0;
   int i, j, k, oi = oA % A->nrows, oj = oA / A->nrows;
@@ -1115,7 +1116,8 @@ static int sp_zgemv(char tA, int m, int n, number alpha, void *a, int oA,
   _Dcomplex tmp;
 #endif
 
-  scal[A->id]((tA == 'N' ? &m : &n), &beta, Y, &iy);
+  int abs_iy = ABS_INC(iy);  /* BLAS scal ignores negative increments */
+  scal[A->id]((tA == 'N' ? &m : &n), &beta, Y, &abs_iy);
 
   if (!m) return 0;
   int i, j, k, oi = oA % A->nrows, oj = oA / A->nrows;
@@ -1158,7 +1160,8 @@ int sp_dsymv(char uplo, int n, number alpha, ccs *A, int oA, void *x, int ix,
     number beta, void *y, int iy)
 {
   double *X = x, *Y = y;
-  scal[A->id](&n, &beta, y, &iy);
+  int abs_iy = ABS_INC(iy);  /* BLAS scal ignores negative increments */
+  scal[A->id](&n, &beta, y, &abs_iy);
 
   if (!n) return 0;
   int i, j, k, oi = oA % A->nrows, oj = oA / A->nrows;
@@ -1199,7 +1202,8 @@ int sp_zsymv(char uplo, int n, number alpha, ccs *A, int oA, void *x, int ix,
   _Dcomplex *X = x, *Y = y;
   _Dcomplex tmp;
 #endif
-  scal[A->id](&n, &beta, y, &iy);
+  int abs_iy = ABS_INC(iy);  /* BLAS scal ignores negative increments */
+  scal[A->id](&n, &beta, y, &abs_iy);
 
   if (!n) return 0;
   int i, j, k, oi = oA % A->nrows, oj = oA / A->nrows;
@@ -2968,7 +2972,7 @@ static spmatrix * spmatrix_get_T(spmatrix *self, void *closure)
   return SpMatrix_NewFromCCS(transpose(((spmatrix *)self)->obj,0));
 }
 
-spmatrix * SpMatrix_Trans(spmatrix *self, void *closure)
+spmatrix * SpMatrix_Trans(spmatrix *self)
 {
   return SpMatrix_NewFromCCS(transpose(((spmatrix *)self)->obj,0));
 }
