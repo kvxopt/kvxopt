@@ -402,7 +402,9 @@ def conelp(c, G, h, dims=None, taskfile=None, **kwargs):
             barcsubl = [ barcsubl[k] for k in trilidx ]
             barcval  = [ barcval[k]  for k in trilidx ]
 
-            task.putbarcblocktriplet(len(trilidx), barcsubj, barcsubk, barcsubl, barcval)
+            # MOSEK 10 removed the number of triplets from the arguments
+            num = [ len(trilidx) ] if mosek.Env.getversion()[0] < 10 else []
+            task.putbarcblocktriplet(*num, barcsubj, barcsubk, barcsubl, barcval)
 
             Gst = Gs.T
             barasubi = len(Gst)*[ 0 ]
@@ -429,7 +431,8 @@ def conelp(c, G, h, dims=None, taskfile=None, **kwargs):
             barasubl = [ barasubl[k] for k in trilidx ]
             baraval  = [ baraval[k]  for k in trilidx ]
 
-            task.putbarablocktriplet(len(trilidx), barasubi, barasubj, barasubk, barasubl, baraval)
+            num = [ len(trilidx) ] if mosek.Env.getversion()[0] < 10 else []
+            task.putbarablocktriplet(*num, barasubi, barasubj, barasubk, barasubl, baraval)
 
             for k in range(len(mq)):
                 task.appendcone(mosek.conetype.quad, 0.0,
