@@ -111,14 +111,14 @@ class TestLPBounds(unittest.TestCase):
                     self.assertClose(r, matrix(0.0, (n,1)))
 
     def test_infeasible(self):
-        for solver in (None, 'glpk'):
+        for solver in (None, 'glpk', 'osqp'):
             if solver not in available(): continue
             sol = self.lp(self.c, self.G, self.h, lb = 1, ub = 0,
                 solver = solver)
             self.assertEqual(sol['status'], 'primal infeasible')
             self.assertIsNone(sol['slb'])
             self.assertIsNone(sol['sub'])
-            if solver is None:
+            if solver != 'glpk':
                 self.assertAlmostEqual(-self.h[0]*sol['z'][0] +
                     sum(sol['zlb']), 1.0, places = 5)
             else:
