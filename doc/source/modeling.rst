@@ -626,13 +626,36 @@ files in
     and constraint names in the LP.  
 
 
-.. method:: fromfile(filename) :noindex:
+.. method:: fromfile(filename[, format = 'auto']) :noindex:
 
-    Reads the LP from the file `filename`.  The file must be a fixed-format
-    MPS file.  Some features of the MPS format are not supported: comments 
+    Reads the LP from the MPS file `filename`.  
+
+    In a file in *fixed* format, the fields are found by their column 
+    positions, and names have at most 8 characters and may contain spaces.
+    In a file in *free* format, the fields are separated by blanks, and 
+    names can have any length but cannot contain spaces.  A column name 
+    that is the same as in the previous line, and the names of the righthand 
+    side, bound and range vectors, can be omitted.  The argument 
+    ``format`` is :const:`'fixed'`, :const:`'free'` or :const:`'auto'`.  
+    With the default value, the file is read in fixed format if every line 
+    fits the columns of that format, and in free format otherwise.
+
+    Some features of the MPS format are not supported: comments 
     beginning with dollar signs, the row types 'DE', 'DL', 'DG', and 'DN', 
-    and the capability of reading multiple righthand side, bound or range 
-    vectors.
+    the capability of reading multiple righthand side, bound or range 
+    vectors, integer variables, quadratic terms, and maximization.  Only 
+    the first row of type 'N' is used, as the objective.
+
+    If the file cannot be read, an exception is raised and the problem is 
+    not modified.
+
+    The following example reads a file and prints the solution.
+
+    >>> from kvxopt.modeling import op
+    >>> lp = op()
+    >>> lp.fromfile('example.mps')
+    >>> lp.solve()
+    >>> for v in lp.variables(): print(v.name, v.value[0])
 
 
 Examples

@@ -63,6 +63,19 @@ class TestMOSEK(unittest.TestCase):
         h = matrix([3., 3., 0., 0.])
         self.assertAlmostEqualLists(list(solvers.lp(c, G, h)['x']),list(msk.lp(c, G, h)[1]))
 
+    def test_lp_bounds(self):
+        from kvxopt import matrix, solvers
+        inf = float('inf')
+        c = matrix([-1., 1., 2.])
+        G = matrix([[1.], [1.], [0.]])
+        lb, ub = matrix([-inf, 1., -1.]), matrix([2., inf, 5.])
+        sol = solvers.lp(c, G, matrix([10.]), lb = lb, ub = ub, solver = 'mosek')
+        self.assertEqual(sol['status'], 'optimal')
+        self.assertAlmostEqualLists(list(sol['x']), [2., 1., -1.])
+        self.assertAlmostEqualLists(list(sol['z']), [0.])
+        self.assertAlmostEqualLists(list(sol['zlb']), [0., 1., 2.])
+        self.assertAlmostEqualLists(list(sol['zub']), [1., 0., 0.])
+
     def test_lp_equality(self):
         from kvxopt import matrix, msk, solvers
         c = matrix([1., 2., 4.])

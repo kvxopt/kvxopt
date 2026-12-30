@@ -635,7 +635,7 @@ The function :func:`lp <kvxopt.solvers.lp>` is an interface to
 programs.  It also provides the option of using the linear programming 
 solvers from GLPK or MOSEK.
 
-.. function:: kvxopt.solvers.lp(c, G, h[, A, b[, solver[, primalstart[, dualstart]]]])
+.. function:: kvxopt.solvers.lp(c[, G, h[, A, b[, solver[, primalstart[, dualstart[, lb[, ub]]]]]]])
 
     Solves the pair of primal and dual linear programs
 
@@ -674,6 +674,36 @@ solvers from GLPK or MOSEK.
     solvers are used, and the code returns with status :const:`'unknown'`, 
     all the other fields in the output dictionary are :const:`None`.
 
+    The optional arguments ``lb`` and ``ub`` add the bounds 
+    :math:`l \preceq x \preceq u` to the problem, with any of the solvers.  
+    Each one is a number, which applies to all the variables, or a dense 
+    :const:`'d'` matrix of size (:math:`n`, 1).  They must be passed by 
+    keyword.  An entry ``-inf`` in ``lb`` or ``inf`` in ``ub`` means that 
+    the variable has no bound.  The dual problem is then
+
+    .. math::
+
+        \begin{array}[t]{ll}
+        \mbox{maximize}   & -h^T z - b^T y + l^T z_\mathrm{lb} 
+                            - u^T z_\mathrm{ub} \\
+        \mbox{subject to} & G^T z + A^T y + c - z_\mathrm{lb} 
+                            + z_\mathrm{ub} = 0 \\
+                          & z \succeq 0, \quad z_\mathrm{lb} \succeq 0, 
+                            \quad z_\mathrm{ub} \succeq 0.
+        \end{array}
+
+    The entries :const:`'s'` and :const:`'z'` of the output dictionary 
+    refer only to the inequalities :math:`Gx \preceq h`.  When there are 
+    bounds, the dictionary also has the entries :const:`'zlb'` and 
+    :const:`'zub'`, with the multipliers of the bounds, and 
+    :const:`'slb'` and :const:`'sub'`, with the slacks :math:`x - l` and 
+    :math:`u - x`.  They have size (:math:`n`, 1).  For a variable without 
+    a bound, the multiplier is zero and the slack is ``inf``.  The 
+    objective values, the gap and the residuals take the bounds into 
+    account.  The initial values must include :const:`'slb'` and 
+    :const:`'sub'` in ``primalstart``, and :const:`'zlb'` and 
+    :const:`'zub'` in ``dualstart``.
+
 As a simple example we solve the LP
 
 .. math::
@@ -691,6 +721,14 @@ As a simple example we solve the LP
 >>> G = matrix([[2., 1., -1., 0.], [1., 2., 0., -1.]])
 >>> h = matrix([3., 3., 0., 0.])
 >>> sol = solvers.lp(c, G, h)
+>>> print(sol['x'])
+[ 1.00e+00]
+[ 1.00e+00]
+
+The constraints :math:`x_1 \geq 0`, :math:`x_2 \geq 0` can also be given as 
+bounds.
+
+>>> sol = solvers.lp(c, G[:2,:], h[:2], lb = 0)
 >>> print(sol['x'])
 [ 1.00e+00]
 [ 1.00e+00]
