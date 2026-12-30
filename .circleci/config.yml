@@ -1,0 +1,54 @@
+# Use the latest 2.1 version of CircleCI pipeline process engine.
+# See: https://circleci.com/docs/reference/configuration-reference/
+
+# For a detailed guide to building and testing with Python, read the docs:
+# https://circleci.com/docs/guides/getting-started/language-python/ for more details
+version: 2.1
+
+# Functions are versioned programs that run one setup task as a step, with arguments that CircleCI checks when it compiles the config.
+# See: https://circleci.com/docs/functions/functions-intro/
+functions:
+  # See the setup-python Function documentation here: https://github.com/circleci-functions/setup-python#readme
+  setup-python: github.com/circleci-functions/setup-python@v0.5.0
+
+# Define a job to be invoked later in a workflow.
+# See: https://circleci.com/docs/guides/orchestrate/jobs-steps/#jobs-overview & https://circleci.com/docs/reference/configuration-reference/#jobs
+jobs:
+  build-and-test:
+    # Specify the execution environment. You can specify an image from Docker Hub or use one of our convenience images from CircleCI's Developer Hub.
+    # See: https://circleci.com/docs/guides/execute/executor-intro/ & https://circleci.com/docs/reference/configuration-reference/#executor-job
+    docker:
+      # The setup-python Function installs Python, so a base image is all this job needs.
+      # See: https://circleci.com/developer/images/image/cimg/base
+      - image: cimg/base:stable
+
+    # Add steps to the job
+    # See: https://circleci.com/docs/guides/orchestrate/jobs-steps/#steps-overview & https://circleci.com/docs/reference/configuration-reference/#steps
+    steps:
+      # Checkout the code as the first step.
+      - checkout
+      - setup-python:
+          with:
+            # The Python version to install. Change this line to use another version.
+            python-version: "3.12"
+      # Installs your project's dependencies.
+      - setup-python/install-packages
+      # Run the tests with CircleCI Smarter Testing, which also stores the test results.
+      # Smarter Testing finds the test*.py files in the tests/ or testing/ folder. If your tests are somewhere
+      # else, run `circleci testsuite generate "ci tests" --template=pytest`, then change the discover
+      # command in the .circleci/test-suites.yml file that it writes.
+      # To use the Django test runner, change the runner to --runner=django. It needs the
+      # unittest-xml-reporting package, with TEST_RUNNER and TEST_OUTPUT_DIR set in your Django settings.
+      # See: https://circleci.com/docs/guides/test/smarter-testing-overview/
+      - run:
+          name: Run tests
+          # This assumes pytest is installed via the install-package step above
+          command: circleci testsuite run "ci tests" --runner=pytest
+
+# Orchestrate jobs using workflows
+# See: https://circleci.com/docs/guides/orchestrate/workflows/ & https://circleci.com/docs/reference/configuration-reference/#workflows
+workflows:
+  sample: # This is the name of the workflow, feel free to change it to better match your workflow.
+    # Inside the workflow, you define the jobs you want to run.
+    jobs:
+      - build-and-test
