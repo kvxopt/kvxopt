@@ -76,21 +76,24 @@ class TestGLPK(unittest.TestCase):
         sol5 = solvers.lp(c,G,h,solver='glpk')
         self.assertTrue(sol5['status']=='optimal')
 
-    def test_negative_limits(self):
+    def test_parameters_out_of_range(self):
         # GLPK aborts the process, so run each call in its own interpreter.
         import subprocess, sys
         code = (
             "from kvxopt import glpk, matrix\n"
             "c, G = matrix([-1., -1.]), matrix([[1., -1., 0.], [1., 0., -1.]])\n"
             "h = matrix([1.5, 0., 0.])\n"
-            "for name in %r:\n"
+            "for name, val in %r:\n"
             "    try: %s\n"
             "    except ValueError: print('ValueError')\n")
         for names, call in (
-                (['it_lim', 'tm_lim', 'out_frq', 'out_dly'],
-                 "glpk.lp(c, G, h, options={name: -1})"),
-                (['tm_lim', 'out_frq', 'out_dly'],
-                 "glpk.ilp(c, G, h, I={0, 1}, options={name: -1})")):
+                ([('it_lim', -1), ('tm_lim', -1), ('out_frq', -1),
+                  ('out_dly', -1), ('tol_bnd', 0.0), ('tol_dj', 1.0),
+                  ('tol_piv', -1.0)],
+                 "glpk.lp(c, G, h, options={name: val})"),
+                ([('tm_lim', -1), ('out_frq', -1), ('out_dly', -1),
+                  ('tol_int', 5.0), ('tol_obj', 0.0), ('mip_gap', -1.0)],
+                 "glpk.ilp(c, G, h, I={0, 1}, options={name: val})")):
             with self.subTest(call=call):
                 out = subprocess.run([sys.executable, "-c", code % (names, call)],
                     capture_output=True, text=True)
