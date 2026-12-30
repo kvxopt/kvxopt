@@ -1923,7 +1923,7 @@ def coneqp(P, q, G = None, h = None, dims = None, A = None, b = None,
         if matrixA and b.size[0] != A.size[0]:
             raise TypeError("'b' must have length %d" %A.size[0])
     if b is None and customy:
-        raise ValueEror("use of non-vector type for y requires b")
+        raise ValueError("use of non-vector type for y requires b")
 
 
     ws3, wz3 = matrix(0.0, (cdim,1 )), matrix(0.0, (cdim,1 ))
@@ -2932,6 +2932,49 @@ def lp(c, G = None, h = None, A = None, b = None, kktsolver = None, solver = Non
             pres, dres = max(resy, resz), resx
             pinfres, dinfres = None, None
 
+        elif solver == 'osqp' and status == 'primal infeasible':
+
+            # Scale the certificate so that h'*z + b'*y = -1.
+            hz, by = blas.dot(h, z),  blas.dot(b, y)
+            blas.scal(1.0 / (-hz - by), y)
+            blas.scal(1.0 / (-hz - by), z)
+
+            # rx = -A'*y - G'*z
+            rx = matrix(0.0, (n,1))
+            base.gemv(A, y, rx, alpha = -1.0, trans = 'T')
+            base.gemv(G, z, rx, alpha = -1.0, beta = 1.0, trans = 'T')
+            pinfres = blas.nrm2(rx) / max(1.0, blas.nrm2(c))
+            dinfres = None
+
+            x, s = None, None
+            pres, dres = None, None
+            pcost, dcost = None, 1.0
+            gap, relgap = None, None
+            pslack = None
+            dslack = -misc.max_step(z, {'l': m, 's': [], 'q': []})
+
+        elif solver == 'osqp' and status == 'dual infeasible':
+
+            # Scale the certificate so that c'*x = -1.
+            blas.scal(-1.0 / blas.dot(c, x), x)
+            s = matrix(0.0, (m,1))
+            base.gemv(G, x, s, alpha = -1.0)
+
+            # ry = A*x
+            ry = matrix(0.0, (p,1))
+            base.gemv(A, x, ry)
+
+            # G*x + s is zero by construction.
+            dinfres = blas.nrm2(ry) / max(1.0, blas.nrm2(b))
+            pinfres = None
+
+            z, y = None, None
+            pres, dres = None, None
+            pcost, dcost = -1.0, None
+            gap, relgap = None, None
+            pslack = -misc.max_step(s, {'l': m, 's': [], 'q': []})
+            dslack = None
+
         else:
             s = None
             pcost, dcost = None, None
@@ -3494,7 +3537,7 @@ def socp(c, Gl = None, hl = None, Gq = None, hq = None, A = None, b = None,
         rh = matrix([ blas.nrm2(hl) ] + [ blas.nrm2(hqk) for hqk in hq ])
         resz0 = max(1.0, blas.nrm2(rh))
 
-        if solsta in (mosek.solsta.optimal, getattr(mosek.solsta,'near_optimal')):
+        if solsta in (mosek.solsta.optimal, getattr(mosek.solsta,'near_optimal',None)):
             if solsta is mosek.solsta.optimal: status = 'optimal'
             else: status = 'near optimal'
 
@@ -4010,7 +4053,7 @@ def sdp(c, Gl = None, hl = None, Gs = None, hs = None, A = None, b = None,
     ms = [ int(math.sqrt(G.size[0])) for G in Gs ]
     a = [ k for k in range(len(ms)) if ms[k]**2 != Gs[k].size[0] ]
     if a: raise TypeError("the squareroot of the number of rows in "\
-        "'Gs[%d]' is not an integer" %k)
+        "'Gs[%d]' is not an integer" %a[0])
     if hs is None: hs = []
     if not isinstance(hs,list) or len(hs) != len(ms) \
       or [ h for h in hs if not isinstance(h,(matrix,spmatrix)) or h.typecode != 'd' ]:
@@ -4401,7 +4444,7 @@ def qp(P, q, G = None, h = None, A = None, b = None, solver = None,
         are small, then x, y, s, z are close to optimal.
 
 
-    Output arguments (MOSEK solver).
+    Output arguments (MOSEK and OSQP solvers).
 
         The return dictionary has two additional fields
         'residual as primal infeasibility certificate' and
@@ -4410,8 +4453,8 @@ def qp(P, q, G = None, h = None, A = None, b = None, solver = None,
 
         If the exit status is 'optimal', the different fields have the
         same meaning as for the default solver, but the the magnitude of
-        the residuals and duality gap is controlled by the MOSEK exit
-        criteria.  The 'residual as primal infeasibility certificate' and
+        the residuals and duality gap is controlled by the exit criteria
+        of the solver.  The 'residual as primal infeasibility certificate' and
         'residual as dual infeasibility certificate' are None.
 
         Status 'primal infeasible'.
@@ -4596,7 +4639,8 @@ def qp(P, q, G = None, h = None, A = None, b = None, solver = None,
             pres, dres = max(resy, resz), resx
             pinfres, dinfres = None, None
 
-        elif solver == 'mosek' and solsta == mosek.solsta.prim_infeas_cer:
+        elif (solver == 'mosek' and solsta == mosek.solsta.prim_infeas_cer) \
+            or (solver == 'osqp' and solsta == 'primal infeasible'):
             status = 'primal infeasible'
 
             hz, by = blas.dot(h, z),  blas.dot(b, y)
@@ -4619,7 +4663,8 @@ def qp(P, q, G = None, h = None, A = None, b = None, solver = None,
             dslack = -misc.max_step(z, dims)
             pslack = None
 
-        elif solver == 'mosek' and solsta == mosek.solsta.dual_infeas_cer:
+        elif (solver == 'mosek' and solsta == mosek.solsta.dual_infeas_cer) \
+            or (solver == 'osqp' and solsta == 'dual infeasible'):
             status = 'dual infeasible'
             qx = blas.dot(q,x)
             blas.scal(-1.0/qx, x)
