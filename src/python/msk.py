@@ -35,6 +35,39 @@ inf = 0.0
 
 options = {}
 
+def _set_options(task, options):
+    """
+    Sets the parameters of a MOSEK task.
+
+    The keys of the dictionary options are members of mosek.iparam,
+    mosek.dparam and mosek.sparam, or strings with the generic names of the
+    parameters ('MSK_IPAR_...', 'MSK_DPAR_...', 'MSK_SPAR_...').  With a
+    string as key, the value can also be a string, for example, the name of a
+    symbolic constant.
+    """
+
+    for (param, val) in options.items():
+        if isinstance(param, str):
+            if param[:9] not in ("MSK_IPAR_", "MSK_DPAR_", "MSK_SPAR_"):
+                raise ValueError("invalid MOSEK parameter: " + param)
+            elif isinstance(val, str):
+                task.putparam(param, val)
+            elif param[:9] == "MSK_IPAR_":
+                task.putnaintparam(param, val)
+            elif param[:9] == "MSK_DPAR_":
+                task.putnadouparam(param, val)
+            else:
+                raise ValueError("the value of the MOSEK parameter " + param +
+                    " must be a string")
+        elif str(param)[:6] == "iparam":
+            task.putintparam(param, val)
+        elif str(param)[:6] == "dparam":
+            task.putdouparam(param, val)
+        elif str(param)[:6] == "sparam":
+            task.putstrparam(param, val)
+        else:
+            raise ValueError("invalid MOSEK parameter: " + str(param))
+
 def lp(c, G, h, A=None, b=None, taskfile=None, **kwargs):
     """
     Solves a pair of primal and dual LPs
@@ -87,6 +120,10 @@ def lp(c, G, h, A=None, b=None, taskfile=None, **kwargs):
 
         >>> msk.options = {mosek.iparam.log: 0}
 
+    or, with the name of the parameter as a string,
+
+        >>> msk.options = {'MSK_IPAR_LOG': 0}
+
     see the MOSEK Python API manual.
     """
 
@@ -134,15 +171,7 @@ def lp(c, G, h, A=None, b=None, taskfile=None, **kwargs):
 
             # set MOSEK options
             options = kwargs.get('options',globals()['options'])
-            for (param, val) in options.items():
-                if str(param)[:6] == "iparam":
-                    task.putintparam(param, val)
-                elif str(param)[:6] == "dparam":
-                    task.putdouparam(param, val)
-                elif str(param)[:6] == "sparam":
-                    task.putstrparam(param, val)
-                else:
-                    raise ValueError("invalid MOSEK parameter: " + str(param))
+            _set_options(task, options)
 
             task.inputdata (m+p, # number of constraints
                             n,   # number of variables
@@ -298,6 +327,10 @@ def conelp(c, G, h, dims=None, taskfile=None, **kwargs):
 
         >>> msk.options = {mosek.iparam.log:0}
 
+    or, with the name of the parameter as a string,
+
+        >>> msk.options = {'MSK_IPAR_LOG': 0}
+
     see the MOSEK Python API manual.
     """
 
@@ -357,15 +390,7 @@ def conelp(c, G, h, dims=None, taskfile=None, **kwargs):
 
             # set MOSEK options
             options = kwargs.get('options',globals()['options'])
-            for (param, val) in options.items():
-                if str(param)[:6] == "iparam":
-                    task.putintparam(param, val)
-                elif str(param)[:6] == "dparam":
-                    task.putdouparam(param, val)
-                elif str(param)[:6] == "sparam":
-                    task.putstrparam(param, val)
-                else:
-                    raise ValueError("invalid MOSEK parameter: "+str(param))
+            _set_options(task, options)
 
             task.inputdata (n,    # number of constraints
                             dimx, # number of variables
@@ -530,6 +555,10 @@ def socp(c, Gl=None, hl=None, Gq=None, hq=None, taskfile=None, **kwargs):
 
         >>> msk.options = {mosek.iparam.log: 0}
 
+    or, with the name of the parameter as a string,
+
+        >>> msk.options = {'MSK_IPAR_LOG': 0}
+
     see the MOSEK Python API manual.
 
     Optionally, the interface can write a .task file, required for
@@ -608,15 +637,7 @@ def socp(c, Gl=None, hl=None, Gq=None, hq=None, taskfile=None, **kwargs):
 
             # set MOSEK options
             options = kwargs.get('options',globals()['options'])
-            for (param, val) in options.items():
-                if str(param)[:6] == "iparam":
-                    task.putintparam(param, val)
-                elif str(param)[:6] == "dparam":
-                    task.putdouparam(param, val)
-                elif str(param)[:6] == "sparam":
-                    task.putstrparam(param, val)
-                else:
-                    raise ValueError("invalid MOSEK parameter: "+str(param))
+            _set_options(task, options)
 
             task.inputdata (n,   # number of constraints
                             N,   # number of variables
@@ -711,6 +732,10 @@ def qp(P, q, G=None, h=None, A=None, b=None, taskfile=None, **kwargs):
 
         >>> msk.options = {mosek.iparam.log: 0}
 
+    or, with the name of the parameter as a string,
+
+        >>> msk.options = {'MSK_IPAR_LOG': 0}
+
     see the MOSEK Python API manual.
 
     Optionally, the interface can write a .task file, required for
@@ -770,15 +795,7 @@ def qp(P, q, G=None, h=None, A=None, b=None, taskfile=None, **kwargs):
 
             # set MOSEK options
             options = kwargs.get('options',globals()['options'])
-            for (param, val) in options.items():
-                if str(param)[:6] == "iparam":
-                    task.putintparam(param, val)
-                elif str(param)[:6] == "dparam":
-                    task.putdouparam(param, val)
-                elif str(param)[:6] == "sparam":
-                    task.putstrparam(param, val)
-                else:
-                    raise ValueError("invalid MOSEK parameter: "+str(param))
+            _set_options(task, options)
 
             task.inputdata (m+p, # number of constraints
                             n,   # number of variables
@@ -889,6 +906,10 @@ def ilp(c, G, h, A=None, b=None, I=None, taskfile=None, **kwargs):
 
     >>> msk.options = {mosek.iparam.log: 0}
 
+or, with the name of the parameter as a string,
+
+    >>> msk.options = {'MSK_IPAR_LOG': 0}
+
     see the MOSEK Python API manual.
     """
 
@@ -949,15 +970,7 @@ def ilp(c, G, h, A=None, b=None, I=None, taskfile=None, **kwargs):
 
             # set MOSEK options
             options = kwargs.get('options',globals()['options'])
-            for (param, val) in options.items():
-                if str(param)[:6] == "iparam":
-                    task.putintparam(param, val)
-                elif str(param)[:6] == "dparam":
-                    task.putdouparam(param, val)
-                elif str(param)[:6] == "sparam":
-                    task.putstrparam(param, val)
-                else:
-                    raise ValueError("invalid MOSEK parameter: "+str(param))
+            _set_options(task, options)
 
             task.inputdata (m+p, # number of constraints
                             n,   # number of variables

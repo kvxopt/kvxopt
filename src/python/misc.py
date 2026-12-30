@@ -17,10 +17,28 @@
 # You should have received a copy of the GNU General Public License
 # along with this program.  If not, see <http://www.gnu.org/licenses/>.
 
+import functools
 import math
+import time
 from kvxopt import base, blas, lapack, cholmod, misc_solvers
 from kvxopt.base import matrix, spmatrix
 __all__ = []
+
+def _timed(solver):
+    """
+    Decorator that adds the entry 'solve time' to the dictionary returned by a
+    solver: the wall-clock time of the call, in seconds.
+    """
+
+    @functools.wraps(solver)
+    def wrapper(*args, **kwargs):
+        start = time.perf_counter()
+        sol = solver(*args, **kwargs)
+        sol['solve time'] = time.perf_counter() - start
+        return sol
+
+    return wrapper
+
 
 use_C = True
 
