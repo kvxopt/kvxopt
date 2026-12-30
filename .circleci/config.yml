@@ -3,16 +3,9 @@ version: 2.1
 # Builds the macOS wheels. GitHub Actions builds everything else and publishes:
 # .github/workflows/build_wheels_macos.yml waits for this job and downloads its wheels.
 #
-# The Free plan includes 30,000 macOS credits a month, and m4pro.medium costs 200 a
-# minute: 150 minutes, or some 15 builds. That is why only master and tags are built
-# automatically. To build another branch, trigger a pipeline for it with build_wheels
-# set to true.
-
-parameters:
-  build_wheels:
-    description: Build the macOS wheels of a branch other than master
-    type: boolean
-    default: false
+# The project trigger in CircleCI starts it for pull requests, master and tags. The
+# Free plan includes 30,000 macOS credits a month, and m4pro.medium costs 200 a
+# minute: 150 minutes, or some 15 builds. Pull requests from forks are not built.
 
 jobs:
   macos_arm64:
@@ -59,7 +52,6 @@ jobs:
 
 workflows:
   macos_wheels:
-    when: pipeline.git.branch == "master" or pipeline.git.tag matches /^.+$/ or pipeline.parameters.build_wheels
     jobs:
       - macos_arm64:
           # Without a tags filter, CircleCI skips the job on tag pipelines
