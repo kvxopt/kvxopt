@@ -2231,6 +2231,16 @@ def coneqp(P, q, G = None, h = None, dims = None, A = None, b = None,
     yc, zc = ynewcopy(y), matrix(z)
     rcert, rescert = xnewcopy(q), float('inf')
 
+    def isnull(res, nrmw, nrmv):
+        """
+        Checks that r = M*v, with 2-norm res, is small compared to M and v,
+        and not only because the coefficients in M are small.  nrmw is the
+        norm of M'*r, so nrmw / res is a lower bound on the norm of M.
+        """
+
+        return res == 0.0 or res**2 <= FEASTOL * nrmw * nrmv
+
+
     def failure(message):
         """
         Returns the solution dictionary when the algorithm stops at the
@@ -2280,7 +2290,13 @@ def coneqp(P, q, G = None, h = None, dims = None, A = None, b = None,
             # The norms of h, b, z and y bound the terms of h'*z + b'*y = -1.
             size = misc.snrm2(h, dims) * misc.snrm2(zc, dims) + \
                 math.sqrt(ydot(b, b)) * math.sqrt(ydot(yc, yc))
-            if size <= MAXCANCEL and res <= FEASTOL:
+            # w = [G; A] * r
+            wz, wy = matrix(0.0, (cdim, 1)), ynewcopy(b)
+            fG(r, wz)
+            fA(r, wy)
+            if size <= MAXCANCEL and res <= FEASTOL and isnull(res,
+                math.sqrt(misc.snrm2(wz, dims)**2 + ydot(wy, wy)),
+                math.sqrt(misc.snrm2(zc, dims)**2 + ydot(yc, yc))):
                 if show_progress:
                     print("Certificate of primal infeasibility found.")
                 sol.update({ 'status': 'primal infeasible',
@@ -2304,17 +2320,24 @@ def coneqp(P, q, G = None, h = None, dims = None, A = None, b = None,
             xc, sc = xnewcopy(xl), matrix(sl)
             xscal(1.0/t, xc)
             blas.scal(1.0/t, sc)
-            r = xnewcopy(q)
-            fP(xc, r)
-            resx = math.sqrt(xdot(r, r))
-            r = ynewcopy(b)
-            fA(xc, r)
-            resy = math.sqrt(ydot(r, r))
-            r = matrix(sc)
-            fG(xc, r, beta = 1.0)
-            resz = misc.snrm2(r, dims)
+            rx = xnewcopy(q)
+            fP(xc, rx)
+            resx = math.sqrt(xdot(rx, rx))
+            ry = ynewcopy(b)
+            fA(xc, ry)
+            resy = math.sqrt(ydot(ry, ry))
+            rz = matrix(sc)
+            fG(xc, rz, beta = 1.0)
+            resz = misc.snrm2(rz, dims)
+            # w = [P; A; G]' * [rx; ry; rz]
+            w = xnewcopy(q)
+            fP(rx, w)
+            fA(ry, w, beta = 1.0, trans = 'T')
+            fG(rz, w, beta = 1.0, trans = 'T')
             size = math.sqrt(xdot(q, q)) * math.sqrt(xdot(xc, xc))
-            if size <= MAXCANCEL and max(resx, resy, resz) <= FEASTOL:
+            if size <= MAXCANCEL and max(resx, resy, resz) <= FEASTOL and \
+                isnull(math.sqrt(resx**2 + resy**2 + resz**2),
+                math.sqrt(xdot(w, w)), math.sqrt(xdot(xc, xc))):
                 if show_progress:
                     print("Certificate of dual infeasibility found.")
                 sol.update({ 'status': 'dual infeasible',
@@ -2393,7 +2416,9 @@ def coneqp(P, q, G = None, h = None, dims = None, A = None, b = None,
         xaxpy(rx, rcert)
         t = -misc.sdot(h, z, dims) - ydot(b, y)
         if 0.0 < t < float('inf') and \
-            math.sqrt(xdot(rcert, rcert)) / t < rescert:
+            math.sqrt(xdot(rcert, rcert)) / t < rescert and \
+            misc.snrm2(h, dims) * (misc.snrm2(z, dims) / t) + \
+            math.sqrt(ydot(b, b)) * (math.sqrt(ydot(y, y)) / t) <= MAXCANCEL:
             rescert = math.sqrt(xdot(rcert, rcert)) / t
             ycopy(y, yc)
             blas.copy(z, zc)

@@ -88,6 +88,32 @@ class TestInfeasibleQP(unittest.TestCase):
             self.assertEqual(sol['iterations'], k)
             self.assertIsNotNone(sol['x'])
 
+    def test_small_coefficients(self):
+        # Bounded and feasible problems with solutions of order 1e8, stopped
+        # at x = s = z = 1 or close to it.
+        one = matrix(1.0)
+        start = {'x': one, 's': one, 'z': one}
+        for P, q, G, h in ((1e-8, -1.0, -1.0, 0.0),
+                           (0.0, -1.0, 1e-8, 1.0),
+                           (1.0, 0.0, -1e-8, -1.0)):
+            for k in (1, 2, 3):
+                with self.subTest(P=P, q=q, G=G, h=h, maxiters=k):
+                    sol = solvers.coneqp(matrix(P), matrix(q), matrix(G),
+                        matrix(h), initvals=start,
+                        options=dict(QUIET, maxiters=k))
+                    self.assertNotIn('infeasible', sol['status'])
+
+    def test_certificate_after_bad_candidate(self):
+        # z is orthogonal to G at the start, but h'*z is lost in rounding.
+        G = matrix([[1.0, -1.0, 0.0, 0.0], [0.0, 0.0, 1.0, -1.0]])
+        h = matrix([1.0, 0.0, 0.0, -1.0])
+        M = 1e12
+        sol = solvers.qp(matrix([[1.0, 0.0], [0.0, 1.0]]),
+            matrix(0.0, (2, 1)), G, h, options=QUIET,
+            initvals={'x': matrix(0.0, (2, 1)), 's': matrix(1.0, (4, 1)),
+                'z': matrix([M, M, M + 1, M + 1])})
+        self.check_primal_certificate(sol, G, h)
+
     def test_large_scale_start(self):
         # 1.0 is lost in the rounding error of the initial slacks.
         I = spmatrix(1.0, range(2), range(2))
