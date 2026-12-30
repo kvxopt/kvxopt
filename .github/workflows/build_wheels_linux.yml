@@ -3,6 +3,14 @@ name: Build wheels (Linux)
 on:
   workflow_call:
     inputs:
+      full:
+        description: Build every wheel instead of the minimal set
+        required: true
+        type: boolean
+      build:
+        description: Value of CIBW_BUILD
+        required: true
+        type: string
       build_commit:
         required: true
         type: string
@@ -13,18 +21,13 @@ on:
 jobs:
   build_wheels:
     name: Build ${{ matrix.libc }} (${{ matrix.arch }})
-    runs-on: ${{ matrix.os }}
+    runs-on: ${{ matrix.arch == 'aarch64' && 'ubuntu-24.04-arm' || 'ubuntu-latest' }}
     strategy:
       fail-fast: false
       matrix:
-        libc: [ manylinux, musllinux ]
-        arch: [ x86_64, aarch64 ]
-        include:
-          - platform: linux
-          - arch: x86_64
-            os: ubuntu-latest
-          - arch: aarch64
-            os: ubuntu-24.04-arm
+        libc: ${{ fromJSON(inputs.full && '["manylinux", "musllinux"]' || '["manylinux"]') }}
+        arch: ${{ fromJSON(inputs.full && '["x86_64", "aarch64"]' || '["x86_64"]') }}
+        platform: [ linux ]
 
     steps:
       - name: Checkout kvxopt source
@@ -77,8 +80,7 @@ jobs:
         uses: pypa/cibuildwheel@v4.4.0
         env:
           CIBW_ARCHS_LINUX: ${{ matrix.arch }}
-          # GIL-enabled cp311–cp315 and free-threaded cp314t/cp315t.
-          CIBW_BUILD: "cp311-* cp312-* cp313-* cp314-* cp314t-* cp315-* cp315t-*"
+          CIBW_BUILD: ${{ inputs.build }}
           CIBW_SKIP: ${{ matrix.libc == 'manylinux' && '*-musllinux_*' || '*-manylinux_*' }}
           SETUPTOOLS_SCM_PRETEND_VERSION: ${{ inputs.scm_version }}
 
