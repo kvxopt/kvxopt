@@ -129,7 +129,7 @@ class TestMOSEK(unittest.TestCase):
         h = matrix([3., 3., 0., 0.])
         msk.lp(c, G, h)
         msk.lp(c, G, h, options={**self.options, msk.mosek.iparam.log: 1})
-        status, x, z = msk.lp(c, G, h, options={**self.options, 'MSK_IPAR_LOG': 0})
+        status, x = msk.lp(c, G, h, options={**self.options, 'MSK_IPAR_LOG': 0})[:2]
         self.assertIs(status, msk.mosek.solsta.optimal)
         self.assertAlmostEqualLists([1., 1.], list(x))
         solvers.lp(c, G, h, solver='mosek', options={'mosek':{**self.options, msk.mosek.iparam.log: 1}})
