@@ -22,13 +22,6 @@ jobs:
           command: |
             git clone https://github.com/kvxopt/kvxopt.git .
             git checkout --force "$CIRCLE_SHA1"
-      - run:
-          name: Stop if a pull request only changes documentation
-          command: |
-            if [ -z "${CIRCLE_TAG:-}" ] && [ "${CIRCLE_BRANCH:-}" != master ] &&
-                git diff --quiet origin/master...HEAD -- . ':!doc' ':!examples' ':!*.md'; then
-              circleci-agent step halt
-            fi
       - restore_cache:
           name: Restore the bundled libraries
           keys:
