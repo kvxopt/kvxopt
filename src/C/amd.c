@@ -203,7 +203,8 @@ static PyObject* order_c(PyObject *self, PyObject *args, PyObject *kwrds)
         }
     }
     Py_BEGIN_ALLOW_THREADS
-    info = amd_order(n, colptr, rowind, MAT_BUFI(perm), control, NULL);
+    info = amd_order(n, (ss_int_t *) colptr, (ss_int_t *) rowind,
+        (ss_int_t *) MAT_BUFI(perm), control, NULL);
     Py_END_ALLOW_THREADS
     if (alloc){
         free(colptr);

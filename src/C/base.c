@@ -42,7 +42,7 @@ spmatrix * SpMatrix_New(int_t, int_t, int_t, int ) ;
 spmatrix * SpMatrix_NewFromMatrix(matrix *, int) ;
 spmatrix * SpMatrix_NewFromSpMatrix(spmatrix *, int) ;
 spmatrix * SpMatrix_NewFromIJV(matrix *, matrix *, matrix *, int_t, int_t, int) ;
-spmatrix * SpMatrix_Trans(spmatrix *, int);
+spmatrix * SpMatrix_Trans(spmatrix *);
 void free_ccs(ccs *);
 spmatrix * SpMatrix_NewFromSciPy(PyObject *, int);
 PyObject * scalar_to_number(PyObject *);
@@ -213,8 +213,14 @@ convert_znum(void *dest, void *val, int val_id, int_t offset)
 int (*convert_num[])(void *, void *, int, int_t) = {
     convert_inum, convert_dnum, convert_znum };
 
-extern void daxpy_(int *, void *, void *, int *, void *, int *) ;
-extern void zaxpy_(int *, void *, void *, int *, void *, int *) ;
+#ifndef _MSC_VER
+typedef double complex complex_t;
+#else
+typedef _Dcomplex complex_t;
+#endif
+
+extern void daxpy_(int *, double *, double *, int *, double *, int *) ;
+extern void zaxpy_(int *, complex_t *, complex_t *, int *, complex_t *, int *) ;
 
 static void i_axpy(int *n, void *a, void *x, int *incx, void *y, int *incy) {
   int i;
@@ -223,11 +229,19 @@ static void i_axpy(int *n, void *a, void *x, int *incx, void *y, int *incy) {
   }
 }
 
-void (*axpy[])(int *, void *, void *, int *, void *, int *) = {
-    i_axpy, daxpy_, zaxpy_ };
+static void d_axpy(int *n, void *a, void *x, int *incx, void *y, int *incy) {
+  daxpy_(n, a, x, incx, y, incy);
+}
 
-extern void dscal_(int *, void *, void *, int *) ;
-extern void zscal_(int *, void *, void *, int *) ;
+static void z_axpy(int *n, void *a, void *x, int *incx, void *y, int *incy) {
+  zaxpy_(n, a, x, incx, y, incy);
+}
+
+void (*axpy[])(int *, void *, void *, int *, void *, int *) = {
+    i_axpy, d_axpy, z_axpy };
+
+extern void dscal_(int *, double *, double *, int *) ;
+extern void zscal_(int *, complex_t *, complex_t *, int *) ;
 
 /* we dont implement a BLAS iscal */
 static void i_scal(int *n, void *a, void *x, int *incx) {
@@ -237,12 +251,20 @@ static void i_scal(int *n, void *a, void *x, int *incx) {
   }
 }
 
-void (*scal[])(int *, void *, void *, int *) = { i_scal, dscal_, zscal_ };
+static void d_scal(int *n, void *a, void *x, int *incx) {
+  dscal_(n, a, x, incx);
+}
 
-extern void dgemm_(char *, char *, int *, int *, int *, void *, void *,
-    int *, void *, int *, void *, void *, int *) ;
-extern void zgemm_(char *, char *, int *, int *, int *, void *, void *,
-    int *, void *, int *, void *, void *, int *) ;
+static void z_scal(int *n, void *a, void *x, int *incx) {
+  zscal_(n, a, x, incx);
+}
+
+void (*scal[])(int *, void *, void *, int *) = { i_scal, d_scal, z_scal };
+
+extern void dgemm_(char *, char *, int *, int *, int *, double *, double *,
+    int *, double *, int *, double *, double *, int *) ;
+extern void zgemm_(char *, char *, int *, int *, int *, complex_t *,
+    complex_t *, int *, complex_t *, int *, complex_t *, complex_t *, int *) ;
 
 /* we dont implement a BLAS igemm */
 static void i_gemm(char *transA, char *transB, int *m, int *n, int *k,
@@ -259,34 +281,100 @@ static void i_gemm(char *transA, char *transB, int *m, int *n, int *k,
   }
 }
 
+static void d_gemm(char *transA, char *transB, int *m, int *n, int *k,
+    void *alpha, void *A, int *ldA, void *B, int *ldB, void *beta,
+    void *C, int *ldC)
+{
+  dgemm_(transA, transB, m, n, k, alpha, A, ldA, B, ldB, beta, C, ldC);
+}
+
+static void z_gemm(char *transA, char *transB, int *m, int *n, int *k,
+    void *alpha, void *A, int *ldA, void *B, int *ldB, void *beta,
+    void *C, int *ldC)
+{
+  zgemm_(transA, transB, m, n, k, alpha, A, ldA, B, ldB, beta, C, ldC);
+}
+
 void (*gemm[])(char *, char *, int *, int *, int *, void *, void *, int *,
-    void *, int *, void *, void *, int *) = { i_gemm, dgemm_, zgemm_ };
+    void *, int *, void *, void *, int *) = { i_gemm, d_gemm, z_gemm };
 
-extern void dgemv_(char *, int *, int *, void *, void *, int *, void *,
-    int *, void *, void *, int *);
-extern void zgemv_(char *, int *, int *, void *, void *, int *, void *,
-    int *, void *, void *, int *);
+extern void dgemv_(char *, int *, int *, double *, double *, int *, double *,
+    int *, double *, double *, int *);
+extern void zgemv_(char *, int *, int *, complex_t *, complex_t *, int *,
+    complex_t *, int *, complex_t *, complex_t *, int *);
+
+static void d_gemv(char *trans, int *m, int *n, void *alpha, void *A,
+    int *ldA, void *x, int *incx, void *beta, void *y, int *incy)
+{
+  dgemv_(trans, m, n, alpha, A, ldA, x, incx, beta, y, incy);
+}
+
+static void z_gemv(char *trans, int *m, int *n, void *alpha, void *A,
+    int *ldA, void *x, int *incx, void *beta, void *y, int *incy)
+{
+  zgemv_(trans, m, n, alpha, A, ldA, x, incx, beta, y, incy);
+}
+
 static void (*gemv[])(char *, int *, int *, void *, void *, int *, void *,
-    int *, void *, void *, int *) = { NULL, dgemv_, zgemv_ };
+    int *, void *, void *, int *) = { NULL, d_gemv, z_gemv };
 
-extern void dsyrk_(char *, char *, int *, int *, void *, void *,
-    int *, void *, void *, int *);
-extern void zsyrk_(char *, char *, int *, int *, void *, void *,
-    int *, void *, void *, int *);
+extern void dsyrk_(char *, char *, int *, int *, double *, double *,
+    int *, double *, double *, int *);
+extern void zsyrk_(char *, char *, int *, int *, complex_t *, complex_t *,
+    int *, complex_t *, complex_t *, int *);
+
+static void d_syrk(char *uplo, char *trans, int *n, int *k, void *alpha,
+    void *A, int *ldA, void *beta, void *C, int *ldC)
+{
+  dsyrk_(uplo, trans, n, k, alpha, A, ldA, beta, C, ldC);
+}
+
+static void z_syrk(char *uplo, char *trans, int *n, int *k, void *alpha,
+    void *A, int *ldA, void *beta, void *C, int *ldC)
+{
+  zsyrk_(uplo, trans, n, k, alpha, A, ldA, beta, C, ldC);
+}
+
 void (*syrk[])(char *, char *, int *, int *, void *, void *,
-    int *, void *, void *, int *) = { NULL, dsyrk_, zsyrk_ };
+    int *, void *, void *, int *) = { NULL, d_syrk, z_syrk };
 
-extern void dsymv_(char *, int *, void *, void *, int *, void *, int *,
-    void *, void *, int *);
-extern void zsymv_(char *, int *, void *, void *, int *, void *, int *,
-    void *, void *, int *);
+extern void dsymv_(char *, int *, double *, double *, int *, double *, int *,
+    double *, double *, int *);
+extern void zsymv_(char *, int *, complex_t *, complex_t *, int *,
+    complex_t *, int *, complex_t *, complex_t *, int *);
+
+static void d_symv(char *uplo, int *n, void *alpha, void *A, int *ldA,
+    void *x, int *incx, void *beta, void *y, int *incy)
+{
+  dsymv_(uplo, n, alpha, A, ldA, x, incx, beta, y, incy);
+}
+
+static void z_symv(char *uplo, int *n, void *alpha, void *A, int *ldA,
+    void *x, int *incx, void *beta, void *y, int *incy)
+{
+  zsymv_(uplo, n, alpha, A, ldA, x, incx, beta, y, incy);
+}
+
 void (*symv[])(char *, int *, void *, void *, int *, void *, int *,
-    void *, void *, int *) = { NULL, dsymv_, zsymv_ };
+    void *, void *, int *) = { NULL, d_symv, z_symv };
 
-extern double dlange_(char *, int *, int *, void *, int *, void *);
-extern double zlange_(char *, int *, int *, void *, int *, void *);
+extern double dlange_(char *, int *, int *, double *, int *, double *);
+extern double zlange_(char *, int *, int *, complex_t *, int *, double *);
+
+static double d_lange(char *norm, int *m, int *n, void *A, int *ldA,
+    void *work)
+{
+  return dlange_(norm, m, n, A, ldA, work);
+}
+
+static double z_lange(char *norm, int *m, int *n, void *A, int *ldA,
+    void *work)
+{
+  return zlange_(norm, m, n, A, ldA, work);
+}
+
 double (*lange[])(char *, int *, int *, void *, int *, void *) =
-{ NULL, dlange_, zlange_ };
+{ NULL, d_lange, z_lange };
 
 static void mtx_iabs(void *src, void *dest, int n) {
   int i;
@@ -808,14 +896,14 @@ static PyObject* base_gemv(PyObject *self, PyObject *args, PyObject *kwrds)
     err_buf_len("A");
 
   if (ox < 0) err_nn_int("offsetx");
-  if ((trans == 'N' && n > 0 && ox + (n-1)*abs(ix) + 1 > MAT_LGT(x)) ||
+  if ((trans == 'N' && n > 0 && ox + (n-1)*llabs(ix) + 1 > MAT_LGT(x)) ||
       ((trans == 'T' || trans == 'C') && m > 0 &&
-          ox + (m-1)*abs(ix) + 1 > MAT_LGT(x))) err_buf_len("x");
+          ox + (m-1)*llabs(ix) + 1 > MAT_LGT(x))) err_buf_len("x");
 
   if (oy < 0) err_nn_int("offsety");
-  if ((trans == 'N' && oy + (m-1)*abs(iy) + 1 > MAT_LGT(y)) ||
+  if ((trans == 'N' && oy + (m-1)*llabs(iy) + 1 > MAT_LGT(y)) ||
       ((trans == 'T' || trans == 'C') &&
-          oy + (n-1)*abs(iy) + 1 > MAT_LGT(y))) err_buf_len("y");
+          oy + (n-1)*llabs(iy) + 1 > MAT_LGT(y))) err_buf_len("y");
 
   if (ao && convert_num[MAT_ID(x)](&a, ao, 1, 0)) err_type("alpha");
   if (bo && convert_num[MAT_ID(x)](&b, bo, 1, 0)) err_type("beta");
@@ -826,10 +914,11 @@ static PyObject* base_gemv(PyObject *self, PyObject *args, PyObject *kwrds)
 
   if (Matrix_Check(A)) {
     int ldA = MAX(1,X_NROWS(A));
+    int abs_iy = ABS_INC(iy);  /* BLAS scal ignores negative increments */
     if (trans == 'N' && n == 0)
-      scal[id](&m, (bo ? &b : &Zero[id]), (unsigned char*)MAT_BUF(y)+oy*E_SIZE[id], &iy);
+      scal[id](&m, (bo ? &b : &Zero[id]), (unsigned char*)MAT_BUF(y)+oy*E_SIZE[id], &abs_iy);
     else if ((trans == 'T' || trans == 'C') && m == 0)
-      scal[id](&n, (bo ? &b : &Zero[id]), (unsigned char*)MAT_BUF(y)+oy*E_SIZE[id], &iy);
+      scal[id](&n, (bo ? &b : &Zero[id]), (unsigned char*)MAT_BUF(y)+oy*E_SIZE[id], &abs_iy);
     else
 #if PY_MAJOR_VERSION >= 3
       gemv[id](&trans_, &m, &n, (ao ? &a : &One[id]),
@@ -1053,11 +1142,11 @@ static PyObject* base_symv(PyObject *self, PyObject *args, PyObject *kwrds)
   if (n == 0) return Py_BuildValue("");
 
   if (oA < 0) err_nn_int("offsetA");
-  if (oA + (n-1)*ldA + n > len(A)) err_buf_len("A");
+  if (oA + (n-1LL)*ldA + n > len(A)) err_buf_len("A");
   if (ox < 0) err_nn_int("offsetx");
-  if (ox + (n-1)*abs(ix) + 1 > len(x)) err_buf_len("x");
+  if (ox + (n-1)*llabs(ix) + 1 > len(x)) err_buf_len("x");
   if (oy < 0) err_nn_int("offsety");
-  if (oy + (n-1)*abs(iy) + 1 > len(y)) err_buf_len("y");
+  if (oy + (n-1)*llabs(iy) + 1 > len(y)) err_buf_len("y");
 
   if (ao && convert_num[id](&a, ao, 1, 0)) err_type("alpha");
   if (bo && convert_num[id](&b, bo, 1, 0)) err_type("beta");

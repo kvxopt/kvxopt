@@ -2672,6 +2672,7 @@ class op(object):
                 f.write(name.rjust(8))
                 f.write('\n')
 
+        columns = set()   # MPS column labels in the COLUMNS section
         f.write('COLUMNS\n') 
         for k in range(len(variables)):
             v = variables[k]
@@ -2685,6 +2686,7 @@ class op(object):
                 if v in self.objective._linear._coeff:
                     cf = self.objective._linear._coeff[v]
                     if cf[i] != 0.0:
+                        columns.add(varname)
                         f.write(4*' ' + varname[:8].rjust(8))
                         f.write(2*' ' + '%8s' %'cost')
                         f.write(2*' ' + '% 7.5E\n' %cf[i])
@@ -2700,6 +2702,7 @@ class op(object):
                          if cf.size == (len(c),len(v)):
                              nz = [k for k in range(cf.size[0]) 
                                  if cf[k,i] != 0.0]
+                             if nz: columns.add(varname)
                              for l in nz:
                                  conname = cname[:(7-len(str(l)))] \
                                      + '_' + str(l)
@@ -2708,6 +2711,7 @@ class op(object):
                                  f.write(2*' ' + '% 7.5E\n' %cf[l,i])
                          elif cf.size == (1,len(v)):
                              if cf[0,i] != 0.0:
+                                 columns.add(varname)
                                  for l in range(len(c)):
                                      conname = cname[:(7-len(str(l)))] \
                                          + '_' + str(l)
@@ -2718,6 +2722,7 @@ class op(object):
                                      f.write(2*' '+'% 7.5E\n' %cf[0,i])
                          elif _isscalar(cf):
                              if cf[0,0] != 0.0:
+                                 columns.add(varname)
                                  conname = cname[:(7-len(str(i)))] \
                                      + '_' + str(i)
                                  f.write(4*' ' + varname[:8].rjust(8))
@@ -2751,7 +2756,10 @@ class op(object):
                 else:
                     varname = str(k)
                 varname = varname[:(7-len(str(i)))] + '_' + str(i)
-                f.write(' FR ' + 10*' ' + varname[:8].rjust(8) + '\n')
+                # Variables that do not appear in the problem have no
+                # column, so they cannot have a bound either.
+                if varname in columns:
+                    f.write(' FR ' + 10*' ' + varname[:8].rjust(8) + '\n')
 
         f.write('ENDATA\n')
         f.close()

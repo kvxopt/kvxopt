@@ -55,25 +55,25 @@ PyDoc_STRVAR(umfpack__doc__,"Interface to the UMFPACK library.\n\n"
     "The default control settings of UMPFACK are used.\n\n"
     "See also www.suitesparse.com.");
 
-static void free_umfpack_d_symbolic(void *F)
+static void free_umfpack_d_symbolic(PyObject *F)
 {
     void *Fptr = PyCapsule_GetPointer(F, PyCapsule_GetName(F));
     UMFD(free_symbolic)(&Fptr);
 }
 
-static void free_umfpack_z_symbolic(void *F)
+static void free_umfpack_z_symbolic(PyObject *F)
 {
     void *Fptr = PyCapsule_GetPointer(F, PyCapsule_GetName(F));
     UMFZ(free_symbolic)(&Fptr);
 }
 
-static void free_umfpack_d_numeric(void *F)
+static void free_umfpack_d_numeric(PyObject *F)
 {
     void *Fptr = PyCapsule_GetPointer(F, PyCapsule_GetName(F));
     UMFD(free_numeric)(&Fptr);
 }
 
-static void free_umfpack_z_numeric(void *F)
+static void free_umfpack_z_numeric(PyObject *F)
 {
     void *Fptr = PyCapsule_GetPointer(F, PyCapsule_GetName(F));
     UMFZ(free_numeric)(&Fptr);
@@ -106,7 +106,7 @@ static int check_dims(spmatrix *A, int_t status, int_t n_row, int_t n_col)
 
 static int check_symbolic(spmatrix *A, void *F)
 {
-    int_t m = 0, n = 0, status;
+    ss_int_t m = 0, n = 0, status;
 
     if (SP_ID(A) == DOUBLE)
         status = SYMBOLIC_DIMS(UMFD(get_symbolic), &m, &n, F);
@@ -117,7 +117,7 @@ static int check_symbolic(spmatrix *A, void *F)
 
 static int check_numeric(spmatrix *A, void *F)
 {
-    int_t lnz, unz, nz_udiag, m = 0, n = 0, status;
+    ss_int_t lnz, unz, nz_udiag, m = 0, n = 0, status;
 
     if (SP_ID(A) == DOUBLE)
         status = UMFD(get_lunz)(&lnz, &unz, &m, &n, &nz_udiag, F);
@@ -182,10 +182,10 @@ static PyObject* linsolve(PyObject *self, PyObject *args,
 
     Py_BEGIN_ALLOW_THREADS
     if (SP_ID(A) == DOUBLE)
-        UMFD(symbolic)(n, n, SP_COL(A), SP_ROW(A), SP_VAL(A), &symbolic,
+        UMFD(symbolic)(n, n, SS_COL(A), SS_ROW(A), SP_VAL(A), &symbolic,
             NULL, info);
     else
-        UMFZ(symbolic)(n, n, SP_COL(A), SP_ROW(A), SP_VAL(A), NULL,
+        UMFZ(symbolic)(n, n, SS_COL(A), SS_ROW(A), SP_VAL(A), NULL,
             &symbolic, NULL, info);
     Py_END_ALLOW_THREADS
 
@@ -204,11 +204,11 @@ static PyObject* linsolve(PyObject *self, PyObject *args,
 
     Py_BEGIN_ALLOW_THREADS
     if (SP_ID(A) == DOUBLE) {
-        UMFD(numeric)(SP_COL(A), SP_ROW(A), SP_VAL(A), symbolic,
+        UMFD(numeric)(SS_COL(A), SS_ROW(A), SP_VAL(A), symbolic,
             &numeric, NULL, info);
         UMFD(free_symbolic)(&symbolic);
     } else {
-        UMFZ(numeric)(SP_COL(A), SP_ROW(A), SP_VAL(A), NULL, symbolic,
+        UMFZ(numeric)(SS_COL(A), SS_ROW(A), SP_VAL(A), NULL, symbolic,
             &numeric, NULL, info);
         UMFZ(free_symbolic)(&symbolic);
     }
@@ -242,11 +242,11 @@ static PyObject* linsolve(PyObject *self, PyObject *args,
         Py_BEGIN_ALLOW_THREADS
         if (SP_ID(A) == DOUBLE)
             UMFD(solve)(trans == 'N' ? UMFPACK_A: UMFPACK_Aat,
-                SP_COL(A), SP_ROW(A), SP_VAL(A), x,
+                SS_COL(A), SS_ROW(A), SP_VAL(A), x,
                 MAT_BUFD(B) + k*ldB + oB, numeric, NULL, info);
         else
             UMFZ(solve)(trans == 'N' ? UMFPACK_A: trans == 'C' ?
-                UMFPACK_At : UMFPACK_Aat, SP_COL(A), SP_ROW(A),
+                UMFPACK_At : UMFPACK_Aat, SS_COL(A), SS_ROW(A),
                 SP_VAL(A), NULL, x, NULL,
                 (double *)(MAT_BUFZ(B) + k*ldB + oB), NULL, numeric,
                 NULL, info);
@@ -306,13 +306,13 @@ static PyObject* symbolic(PyObject *self, PyObject *args)
     switch (SP_ID(A)){
         case DOUBLE:
             Py_BEGIN_ALLOW_THREADS
-            UMFD(symbolic)(SP_NROWS(A), SP_NCOLS(A), SP_COL(A),
-                SP_ROW(A), SP_VAL(A), &symbolic, NULL, info);
+            UMFD(symbolic)(SP_NROWS(A), SP_NCOLS(A), SS_COL(A),
+                SS_ROW(A), SP_VAL(A), &symbolic, NULL, info);
             Py_END_ALLOW_THREADS
             if (info[UMFPACK_STATUS] == UMFPACK_OK)
                 return (PyObject *) PyCapsule_New( (void *) symbolic,
                     descrdFs,
-                    (PyCapsule_Destructor) &free_umfpack_d_symbolic);
+                    free_umfpack_d_symbolic);
 
             else
                 UMFD(free_symbolic)(&symbolic);
@@ -320,13 +320,13 @@ static PyObject* symbolic(PyObject *self, PyObject *args)
 
         case COMPLEX:
             Py_BEGIN_ALLOW_THREADS
-            UMFZ(symbolic)(SP_NROWS(A), SP_NCOLS(A), SP_COL(A),
-                SP_ROW(A), SP_VAL(A), NULL, &symbolic, NULL, info);
+            UMFZ(symbolic)(SP_NROWS(A), SP_NCOLS(A), SS_COL(A),
+                SS_ROW(A), SP_VAL(A), NULL, &symbolic, NULL, info);
             Py_END_ALLOW_THREADS
             if (info[UMFPACK_STATUS] == UMFPACK_OK)
                 return (PyObject *) PyCapsule_New(
                     (void *) symbolic, descrzFs,
-                    (PyCapsule_Destructor) &free_umfpack_z_symbolic);
+                    free_umfpack_z_symbolic);
 
             else
                 UMFZ(free_symbolic)(&symbolic);
@@ -377,14 +377,14 @@ static PyObject* numeric(PyObject *self, PyObject *args)
                 err_CO("Fs");
             if (check_symbolic(A, Fsptr) < 0) return NULL;
             Py_BEGIN_ALLOW_THREADS
-            UMFD(numeric)(SP_COL(A), SP_ROW(A), SP_VAL(A), Fsptr, &numeric,
+            UMFD(numeric)(SS_COL(A), SS_ROW(A), SP_VAL(A), Fsptr, &numeric,
                 NULL, info);
             Py_END_ALLOW_THREADS
 
             if (info[UMFPACK_STATUS] == UMFPACK_OK)
                 return (PyObject *) PyCapsule_New(
                     (void *) numeric, descrdFn,
-                    (PyCapsule_Destructor) &free_umfpack_d_numeric);
+                    free_umfpack_d_numeric);
 
             else
                 UMFD(free_numeric)(&numeric);
@@ -397,14 +397,14 @@ static PyObject* numeric(PyObject *self, PyObject *args)
                 err_CO("Fs");
             if (check_symbolic(A, Fsptr) < 0) return NULL;
             Py_BEGIN_ALLOW_THREADS
-            UMFZ(numeric)(SP_COL(A), SP_ROW(A), SP_VAL(A), NULL, Fsptr,
+            UMFZ(numeric)(SS_COL(A), SS_ROW(A), SP_VAL(A), NULL, Fsptr,
                 &numeric, NULL, info);
             Py_END_ALLOW_THREADS
 
             if (info[UMFPACK_STATUS] == UMFPACK_OK)
                 return (PyObject *) PyCapsule_New(
                     (void *) numeric, descrzFn,
-                    (PyCapsule_Destructor) &free_umfpack_z_numeric);
+                    free_umfpack_z_numeric);
 
 	    else
                  UMFZ(free_numeric)(&numeric);
@@ -439,7 +439,7 @@ static PyObject* get_numeric(PyObject *self, PyObject *args, PyObject *kwrds)
     void *numeric;
     int trans_ = 'N';
     char trans='N';
-    int_t i, n_row, n_col, nn, n_inner, lnz, unz, status, ignore1, ignore2, ignore3,
+    ss_int_t i, n_row, n_col, nn, n_inner, lnz, unz, status, ignore1, ignore2, ignore3,
           *Ltp, *Ltj, *Up, *Ui, *Pt, *Qt, *Rp, *Ri, do_recip;
     double *Ltx, *Ux, *Rs;
     char *kwlist[] = {"A", "F", "trans", NULL};
@@ -488,8 +488,8 @@ static PyObject* get_numeric(PyObject *self, PyObject *args, PyObject *kwrds)
         set_umfpack_error("Extracting LUnz factors failed", (int) status);
         return NULL;
     }
-    Ltp = (int_t *) malloc ((n_row+1) * sizeof (int_t));
-    Ltj = (int_t *) malloc (lnz * sizeof (int_t));
+    Ltp = (ss_int_t *) malloc((n_row+1) * sizeof(ss_int_t));
+    Ltj = (ss_int_t *) malloc(lnz * sizeof(ss_int_t));
 
     if (SP_ID(A) == COMPLEX){
         Ltx = (double *) malloc (2 * lnz * sizeof (double)) ;
@@ -500,18 +500,18 @@ static PyObject* get_numeric(PyObject *self, PyObject *args, PyObject *kwrds)
 
     /* Matrix U */
     U = SpMatrix_New(n_inner, n_col, unz, SP_ID(A));
-    Up = SP_COL(U);
-    Ui = SP_ROW(U);
+    Up = SS_COL(U);
+    Ui = SS_ROW(U);
     Ux = SP_VAL(U);
 
     /* temporary space for the integer permutation vectors */
-    Pt = (int_t *) malloc(n_row * sizeof(int_t));
-    Qt = (int_t *) malloc(n_col * sizeof(int_t));
+    Pt = (ss_int_t *) malloc(n_row * sizeof(ss_int_t));
+    Qt = (ss_int_t *) malloc(n_col * sizeof(ss_int_t));
 
     /* create a diagonal sparse matrix for the scale factors R*/
     R = SpMatrix_New(n_row, n_row, n_row, DOUBLE);
-    Rp = SP_COL(R);
-    Ri = SP_ROW(R);
+    Rp = SS_COL(R);
+    Ri = SS_ROW(R);
     for (i = 0; i < n_row; i++){
         Rp[i] = i;
         Ri[i] = i;
@@ -576,11 +576,11 @@ static PyObject* get_numeric(PyObject *self, PyObject *args, PyObject *kwrds)
     switch (SP_ID(A)) {
     case DOUBLE:
         status = UMFD(transpose)(n_inner, n_row, Ltp, Ltj, Ltx, NULL, NULL,
-                                 SP_COL(L), SP_ROW(L), SP_VALD(L));
+                                 SS_COL(L), SS_ROW(L), SP_VALD(L));
         break;
     case COMPLEX:
         status = UMFZ(transpose)(n_inner, n_row, Ltp, Ltj, Ltx, NULL, NULL,
-                                 NULL, SP_COL(L), SP_ROW(L), SP_VALD(L), NULL, 0);
+                                 NULL, SS_COL(L), SS_ROW(L), SP_VALD(L), NULL, 0);
         break;
     }
 
@@ -685,13 +685,13 @@ static PyObject* solve(PyObject *self, PyObject *args, PyObject *kwrds)
         Py_BEGIN_ALLOW_THREADS
         if (SP_ID(A) == DOUBLE)
             UMFD(solve)(trans == 'N' ? UMFPACK_A : UMFPACK_Aat,
-                SP_COL(A), SP_ROW(A), SP_VAL(A), x,
+                SS_COL(A), SS_ROW(A), SP_VAL(A), x,
                 MAT_BUFD(B) + k*ldB + oB,
                 (void *) PyCapsule_GetPointer(F, descrdFn), NULL, info);
 
         else
             UMFZ(solve)(trans == 'N' ? UMFPACK_A : trans == 'C' ?
-                UMFPACK_At : UMFPACK_Aat, SP_COL(A), SP_ROW(A),
+                UMFPACK_At : UMFPACK_Aat, SS_COL(A), SS_ROW(A),
                 SP_VAL(A), NULL, x, NULL,
                 (double *)(MAT_BUFZ(B) + k*ldB + oB), NULL,
                 (void *) PyCapsule_GetPointer(F, descrzFn), NULL, info);

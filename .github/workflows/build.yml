@@ -162,6 +162,18 @@ jobs:
         run: |
           python setup.py build --build-lib build/sanitizers
 
+      - name: Check the types of the SuiteSparse index arrays
+        # int64_t is long on Linux, like Py_ssize_t, but long long on macOS. The
+        # compiler accepts one for the other only where they are the same type.
+        run: |
+          printf '#include <%s>\n' Python.h complex.h stdint.h inttypes.h > /tmp/int64.h
+          echo '#define int64_t long long' >> /tmp/int64.h
+          for module in amd cholmod klu umfpack; do
+            gcc -fsyntax-only -Werror=incompatible-pointer-types -DDLONG \
+              $(python3-config --includes) -I/usr/include/suitesparse \
+              -include /tmp/int64.h src/C/$module.c
+          done
+
       - name: Test
         env:
           # The interpreter is not instrumented, so the runtimes are preloaded.

@@ -7,7 +7,8 @@ import sys
 import unittest
 import warnings
 
-from kvxopt import klu, matrix, misc_solvers, sparse, spmatrix, umfpack
+from kvxopt import (base, blas, klu, lapack, matrix, misc_solvers, solvers,
+                    sparse, spmatrix, umfpack)
 
 
 def diag(n, value=2.0, tc='d'):
@@ -298,6 +299,123 @@ class TestOSQP(unittest.TestCase):
             self.osqp.qp(q, G, h, G)
         with self.assertRaises(TypeError):
             self.osqp.qp(q, G, h, G, None)
+
+
+class TestBufferLengths(unittest.TestCase):
+    """
+    The lengths needed by an increment, a leading dimension or an offset do not
+    always fit in an int. The checks must not overflow.
+    """
+    INT_MAX, INT_MIN = 2**31 - 1, -2**31
+    # Twice this number does not fit in an int, or wraps to a small one
+    BIG = 2**30 + 1
+
+    def setUp(self):
+        self.A = matrix(1.0, (3, 3))
+        self.x = matrix(1.0, (3, 1))
+        self.y = matrix(1.0, (3, 1))
+
+    def assertTooSmall(self, f, *args, **kwargs):
+        with self.subTest(f=f.__name__, **kwargs):
+            with self.assertRaisesRegex(TypeError, 'is too small'):
+                f(*args, **kwargs)
+
+    def test_base(self):
+        A, x, y = self.A, self.x, self.y
+        for M in (A, sparse(A)):
+            for f in (base.gemv, base.symv):
+                for inc in ('incx', 'incy'):
+                    for value in (self.INT_MIN, self.BIG, -self.BIG):
+                        self.assertTooSmall(f, M, x, y, **{inc: value})
+                for offset in ('offsetA', 'offsetx', 'offsety'):
+                    self.assertTooSmall(f, M, x, y, **{offset: self.INT_MAX})
+            self.assertTooSmall(base.gemv, M, x, y, trans='T',
+                                incx=self.INT_MIN)
+        self.assertEqual(list(y), [1.0] * 3)
+
+    def test_blas_vectors(self):
+        A, x, y = self.A, self.x, self.y
+        for f in (blas.swap, blas.copy, blas.axpy, blas.dot, blas.dotu):
+            self.assertTooSmall(f, x, y, n=3, incx=self.INT_MIN,
+                                incy=self.INT_MIN)
+            self.assertTooSmall(f, x, y, n=3, incx=self.BIG, incy=self.BIG)
+            self.assertTooSmall(f, x, y, n=2, offsety=self.INT_MAX)
+        for f in (blas.nrm2, blas.asum, blas.iamax):
+            self.assertTooSmall(f, x, n=3, inc=self.BIG)
+            self.assertTooSmall(f, x, n=2, offset=self.INT_MAX)
+        self.assertTooSmall(blas.scal, 2.0, x, n=3, inc=self.BIG)
+        self.assertTooSmall(blas.scal, 2.0, x, n=2, offset=self.INT_MAX)
+        for inc in (self.INT_MIN, self.BIG):
+            self.assertTooSmall(blas.gemv, A, x, y, incx=inc)
+            self.assertTooSmall(blas.gbmv, A, 3, 0, x, y, incx=inc)
+            self.assertTooSmall(blas.symv, A, x, y, incx=inc)
+            self.assertTooSmall(blas.sbmv, A, x, y, incx=inc)
+            self.assertTooSmall(blas.trmv, A, x, incx=inc)
+            self.assertTooSmall(blas.trsv, A, x, incx=inc)
+            self.assertTooSmall(blas.ger, x, y, A, incx=inc)
+            self.assertTooSmall(blas.syr, x, A, incx=inc)
+            self.assertTooSmall(blas.syr2, x, y, A, incx=inc)
+
+    def test_blas_matrices(self):
+        A, B = self.A, matrix(1.0, (3, 3))
+        self.assertTooSmall(blas.gemv, A, self.x, self.y, ldA=self.BIG)
+        self.assertTooSmall(blas.ger, self.x, self.y, A, ldA=self.BIG)
+        self.assertTooSmall(blas.gemm, A, A, B, ldB=self.BIG)
+        self.assertTooSmall(blas.symm, A, A, B, ldB=self.BIG)
+        self.assertTooSmall(blas.syrk, A, B, ldA=self.BIG)
+        self.assertTooSmall(blas.trsm, A, B, ldB=self.BIG)
+
+    def test_lapack(self):
+        A, B, x, y = self.A, matrix(1.0, (3, 3)), self.x, self.y
+        ipiv = matrix([1, 2, 3])
+        self.assertTooSmall(lapack.potrf, A, ldA=self.BIG)
+        self.assertTooSmall(lapack.potrs, A, B, ldB=self.BIG)
+        self.assertTooSmall(lapack.getrf, A, ipiv, ldA=self.BIG)
+        self.assertTooSmall(lapack.lacpy, A, B, ldA=self.BIG)
+        self.assertTooSmall(lapack.geqrf, A, x, ldA=self.BIG)
+        self.assertTooSmall(lapack.orgqr, A, x, ldA=self.BIG)
+        self.assertTooSmall(lapack.pttrf, x, y, offsete=self.INT_MAX)
+        self.assertTooSmall(lapack.syev, A, x, offsetW=self.INT_MAX)
+        self.assertTooSmall(lapack.larfg, matrix(1.0), x,
+                            offsetx=self.INT_MAX)
+
+    def test_single_element(self):
+        # Any increment is valid for a vector with one element
+        for M in (matrix(2.0), sparse(matrix(2.0))):
+            for f in (base.gemv, base.symv):
+                y = matrix(1.0)
+                f(M, matrix(3.0), y, beta=1.0, incx=self.INT_MIN,
+                  incy=self.INT_MIN)
+                self.assertEqual(y[0], 7.0)
+
+
+class TestSolvers(unittest.TestCase):
+
+    def test_sdp_block_not_square(self):
+        c = matrix(1.0)
+        for G in (matrix(1.0, (3, 1)), spmatrix(1.0, [0], [0], (3, 1))):
+            with self.assertRaisesRegex(TypeError, r"Gs\[1\]"):
+                solvers.sdp(c, Gs=[matrix(1.0), G],
+                            hs=[matrix(1.0), matrix(1.0)])
+
+    def test_custom_y_requires_b(self):
+        def F(x=None, z=None):
+            if x is None: return 0, matrix(0.0, (2, 1))
+            return matrix(0.0), matrix(0.0, (1, 2))
+
+        def A(x, y, trans='N', alpha=1.0, beta=0.0):
+            pass
+
+        def kkt(*args):
+            raise AssertionError("the KKT solver must not be called")
+
+        q, options = matrix(1.0, (2, 1)), {'kktsolver': kkt, 'ynewcopy': matrix}
+        with self.assertRaisesRegex(ValueError, 'requires b'):
+            solvers.coneqp(spmatrix(1.0, range(2), range(2)), q, **options)
+        with self.assertRaisesRegex(ValueError, 'requires b'):
+            solvers.cpl(q, F, A=A, **options)
+        with self.assertRaisesRegex(ValueError, 'requires b'):
+            solvers.cp(F, A=A, **options)
 
 
 if __name__ == '__main__':

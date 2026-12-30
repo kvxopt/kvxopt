@@ -43,6 +43,10 @@ typedef union {
 #define MAX(X,Y) ((X) > (Y) ? (X) : (Y))
 #define MIN(X,Y) ((X) < (Y) ? (X) : (Y))
 
+/* Absolute value of a BLAS increment.  -INT_MIN is not an int, but an increment
+ * that large passes the length checks only for vectors with one element. */
+#define ABS_INC(inc) ((inc) >= 0 ? (inc) : -MAX(inc, -INT_MAX))
+
 #define PY_ERR(E,str) { PyErr_SetString(E, str); return NULL; }
 #define PY_ERR_INT(E,str) { PyErr_SetString(E, str); return -1; }
 #define PY_ERR_TYPE(str) PY_ERR(PyExc_TypeError, str)
