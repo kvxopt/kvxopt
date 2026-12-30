@@ -391,8 +391,8 @@ def conelp(c, G, h, dims=None, taskfile=None, **kwargs):
             barcval = [ -h[indq[-1]+k] for k in range(inds[0], inds[-1])]
             for s in range(numbarvar):
                 for (k,idx) in enumerate(range(inds[s],inds[s+1])):
-                    barcsubk[idx] = k // dims['s'][s]
-                    barcsubl[idx] = k % dims['s'][s]
+                    barcsubk[idx] = k % dims['s'][s]
+                    barcsubl[idx] = k // dims['s'][s]
                     barcsubj[idx] = s
 
             # filter out upper triangular part
@@ -402,7 +402,9 @@ def conelp(c, G, h, dims=None, taskfile=None, **kwargs):
             barcsubl = [ barcsubl[k] for k in trilidx ]
             barcval  = [ barcval[k]  for k in trilidx ]
 
-            task.putbarcblocktriplet(len(trilidx), barcsubj, barcsubk, barcsubl, barcval)
+            # MOSEK 10 removed the number of triplets from the arguments
+            num = [ len(trilidx) ] if mosek.Env.getversion()[0] < 10 else []
+            task.putbarcblocktriplet(*num, barcsubj, barcsubk, barcsubl, barcval)
 
             Gst = Gs.T
             barasubi = len(Gst)*[ 0 ]
@@ -417,8 +419,8 @@ def conelp(c, G, h, dims=None, taskfile=None, **kwargs):
                     for idx in range(colptr[inds[s]+j], colptr[inds[s]+j+1]):
                         barasubi[idx] = row[idx]
                         barasubj[idx] = s
-                        barasubk[idx] = j // dims['s'][s]
-                        barasubl[idx] = j % dims['s'][s]
+                        barasubk[idx] = j % dims['s'][s]
+                        barasubl[idx] = j // dims['s'][s]
                         baraval[idx]  = val[idx]
 
             # filter out upper triangular part
@@ -429,7 +431,8 @@ def conelp(c, G, h, dims=None, taskfile=None, **kwargs):
             barasubl = [ barasubl[k] for k in trilidx ]
             baraval  = [ baraval[k]  for k in trilidx ]
 
-            task.putbarablocktriplet(len(trilidx), barasubi, barasubj, barasubk, barasubl, baraval)
+            num = [ len(trilidx) ] if mosek.Env.getversion()[0] < 10 else []
+            task.putbarablocktriplet(*num, barasubi, barasubj, barasubk, barasubl, baraval)
 
             for k in range(len(mq)):
                 task.appendcone(mosek.conetype.quad, 0.0,
