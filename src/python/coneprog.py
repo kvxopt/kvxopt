@@ -22,12 +22,14 @@ Solver for linear and quadratic cone programs.
 # along with this program.  If not, see <http://www.gnu.org/licenses/>.
 
 import sys
+from kvxopt.misc import _timed
 if sys.version > '3': long = int
 
 __all__ = []
 options = {}
 
 
+@_timed
 def conelp(c, G, h, dims = None, A = None, b = None, primalstart = None,
     dualstart = None, kktsolver = None, xnewcopy = None, xdot = None,
     xaxpy = None, xscal = None, ynewcopy = None, ydot = None, yaxpy = None,
@@ -128,11 +130,13 @@ def conelp(c, G, h, dims = None, A = None, b = None, primalstart = None,
         'primal objective', 'dual objective', 'gap', 'relative gap',
         'primal infeasibility', 'dual infeasibility', 'primal slack',
         'dual slack', 'residual as primal infeasibility certificate',
-        'residual as dual infeasibility certificate', 'iterations'.
+        'residual as dual infeasibility certificate', 'iterations',
+        'solve time'.
 
         The 'status' field has values 'optimal', 'primal infeasible',
         'dual infeasible', or 'unknown'.  The 'iterations' field is the
-        number of iterations taken.  The values of the other fields depend
+        number of iterations taken.  The 'solve time' field is the time spent
+        in the call, in seconds.  The values of the other fields depend
         on the exit status.
 
         Status 'optimal'.
@@ -1437,6 +1441,7 @@ def conelp(c, G, h, dims = None, A = None, b = None, primalstart = None,
 
 
 
+@_timed
 def coneqp(P, q, G = None, h = None, dims = None, A = None, b = None,
     initvals = None, kktsolver = None, xnewcopy = None, xdot = None,
     xaxpy = None, xscal = None, ynewcopy = None, ydot = None, yaxpy = None,
@@ -1540,10 +1545,14 @@ def coneqp(P, q, G = None, h = None, dims = None, A = None, b = None,
         Returns a dictionary with keys 'status', 'x', 's', 'z', 'y',
         'primal objective', 'dual objective', 'gap', 'relative gap',
         'primal infeasibility', 'dual infeasibility', 'primal slack',
-        'dual slack', 'iterations'.
+        'dual slack', 'residual as primal infeasibility certificate',
+        'residual as dual infeasibility certificate', 'iterations',
+        'solve time'.
 
-        The 'status' field has values 'optimal' or 'unknown'.  'iterations'
-        is the number of iterations taken.
+        The 'status' field has values 'optimal', 'primal infeasible',
+        'dual infeasible', or 'unknown'.  'iterations' is the number of
+        iterations taken.  'solve time' is the time spent in the call, in
+        seconds.
 
         If the status is 'optimal', 'x', 's', 'y', 'z' are an approximate
         solution of the primal and dual optimality conditions
@@ -1553,11 +1562,30 @@ def coneqp(P, q, G = None, h = None, dims = None, A = None, b = None,
               s >= 0,  z >= 0
               s'*z = 0.
 
+        If the algorithm stops without a solution, it checks whether the
+        iterates provide a certificate of infeasibility.
+
+        If the status is 'primal infeasible', 'x' and 's' are None, and 'y',
+        'z' are an approximate certificate of infeasibility
+
+              G'*z + A'*y = 0,  h'*z + b'*y = -1,  z >= 0.
+
+        If the status is 'dual infeasible', 'y' and 'z' are None, and 'x',
+        's' are an approximate proof of dual infeasibility
+
+              P*x = 0,  q'*x = -1,  G*x + s = 0,  A*x = 0,  s >= 0.
+
+        In both cases the 2-norms of the residuals in the equalities are at
+        most solvers.options['feastol'] (default 1e-7).
+        If x'*P*x is not negligible compared to q'*x at the last iterate, the
+        status is 'unknown', because the problem may have a solution.
+
         If the status is 'unknown', 'x', 'y', 's', 'z' are the last
         iterates before termination.  These satisfy s > 0 and z > 0,
         but are not necessarily feasible.
 
-        The values of the other fields are defined as follows.
+        The values of the other fields are defined as follows if the status
+        is 'optimal' or 'unknown'.
 
         - 'primal objective': the primal objective (1/2)*x'*P*x + q'*x.
 
@@ -1604,6 +1632,25 @@ def coneqp(P, q, G = None, h = None, dims = None, A = None, b = None,
           ms[k].
 
         - 'dual slack': the smallest dual slack, sup {t | z >= t*e }.
+
+        - 'residual as primal infeasibility certificate', 'residual as dual
+          infeasibility certificate': None.
+
+        If the status is 'primal infeasible', the dual objective is 1.0, the
+        dual slack is defined as above, and the residual as primal
+        infeasibility certificate is
+
+              || G'*z + A'*y || / max(1, ||q||).
+
+        If the status is 'dual infeasible', the primal objective is -1.0, the
+        primal slack is defined as above, and the residual as dual
+        infeasibility certificate is the maximum of
+
+              || P*x || / max(1, ||q||),
+              || G*x + s || / max(1, ||h||),
+              || A*x || / max(1, ||b||).
+
+        The other fields are None in these two cases.
 
         If the exit status is 'optimal', then the primal and dual
         infeasibilities are guaranteed to be less than
@@ -1766,6 +1813,12 @@ def coneqp(P, q, G = None, h = None, dims = None, A = None, b = None,
 
     STEP = 0.99
     EXPON = 3
+    # In a certificate of infeasibility an inner product is normalized to -1.
+    # If the product of the norms of its factors is larger than this, the
+    # value can be a rounding error and does not prove infeasibility.
+    MAXCANCEL = 1e10
+    BADSTART = "no valid starting point: check that the problem data are "\
+        "finite and well scaled"
 
     options = kwargs.get('options',globals()['options'])
 
@@ -1923,7 +1976,7 @@ def coneqp(P, q, G = None, h = None, dims = None, A = None, b = None,
         if matrixA and b.size[0] != A.size[0]:
             raise TypeError("'b' must have length %d" %A.size[0])
     if b is None and customy:
-        raise ValueEror("use of non-vector type for y requires b")
+        raise ValueError("use of non-vector type for y requires b")
 
 
     ws3, wz3 = matrix(0.0, (cdim,1 )), matrix(0.0, (cdim,1 ))
@@ -2038,6 +2091,8 @@ def coneqp(P, q, G = None, h = None, dims = None, A = None, b = None,
             'dual objective': pcost,
             'primal slack': 0.0, 'dual slack': 0.0,
             'primal infeasibility': pres, 'dual infeasibility': dres,
+            'residual as primal infeasibility certificate': None,
+            'residual as dual infeasibility certificate': None,
             'iterations': 0 }
 
 
@@ -2086,7 +2141,9 @@ def coneqp(P, q, G = None, h = None, dims = None, A = None, b = None,
         nrms = misc.snrm2(s, dims)
         ts = misc.max_step(s, dims)
         if ts >= -1e-8 * max(nrms, 1.0):
-            a = 1.0 + ts
+            # The second argument of max() only matters if 1.0 is lost in the
+            # rounding error of ts.
+            a = max(1.0 + ts, (1.0 + 1e-8) * ts)
             s[:dims['l']] += a
             s[indq[:-1]] += a
             ind = dims['l'] + sum(dims['q'])
@@ -2097,7 +2154,9 @@ def coneqp(P, q, G = None, h = None, dims = None, A = None, b = None,
         nrmz = misc.snrm2(z, dims)
         tz = misc.max_step(z, dims)
         if tz >= -1e-8 * max(nrmz, 1.0):
-            a = 1.0 + tz
+            # The second argument of max() only matters if 1.0 is lost in the
+            # rounding error of tz.
+            a = max(1.0 + tz, (1.0 + 1e-8) * tz)
             z[:dims['l']] += a
             z[indq[:-1]] += a
             ind = dims['l'] + sum(dims['q'])
@@ -2164,6 +2223,148 @@ def coneqp(P, q, G = None, h = None, dims = None, A = None, b = None,
 
     gap = misc.sdot(s, z, dims)
 
+    # The last iterates with finite residuals, and their statistics.
+    xl, yl = xnewcopy(x), ynewcopy(y)
+    sl, zl = matrix(s), matrix(z)
+    stats = None
+
+    # The dual iterates closest to a certificate of primal infeasibility.  The
+    # last ones can be worse, because rounding errors grow as they diverge.
+    yc, zc = ynewcopy(y), matrix(z)
+    rcert, rescert = xnewcopy(q), float('inf')
+
+    def isnull(res, nrmw, nrmv):
+        """
+        Checks that r = M*v, with 2-norm res, is small compared to M and v,
+        and not only because the coefficients in M are small.  nrmw is the
+        norm of M'*r, so nrmw / res is a lower bound on the norm of M.
+        """
+
+        return res == 0.0 or res**2 <= FEASTOL * nrmw * nrmv
+
+
+    def failure(message):
+        """
+        Returns the solution dictionary when the algorithm stops at the
+        iterates xl, yl, sl, zl without satisfying the optimality conditions.
+
+        The status is 'primal infeasible' or 'dual infeasible' only if yc, zc
+        or xl, sl, normalized, satisfy the conditions for a certificate of
+        infeasibility with tolerance FEASTOL.  Otherwise it is 'unknown'.
+        """
+
+        if stats is None:
+            raise ValueError(BADSTART)
+        iters, gap, relgap, pcost, dcost, pres, dres = stats
+
+        ind = dims['l'] + sum(dims['q'])
+        for m in dims['s']:
+            misc.symm(sl, m, ind)
+            misc.symm(zl, m, ind)
+            ind += m**2
+
+        sol = { 'x': xl, 'y': yl, 's': sl, 'z': zl, 'status': 'unknown',
+            'gap': gap, 'relative gap': relgap,
+            'primal objective': pcost, 'dual objective': dcost,
+            'primal infeasibility': pres, 'dual infeasibility': dres,
+            'primal slack': -misc.max_step(sl, dims),
+            'dual slack': -misc.max_step(zl, dims),
+            'residual as primal infeasibility certificate': None,
+            'residual as dual infeasibility certificate': None,
+            'iterations': iters }
+
+        # Certificate of primal infeasibility:
+        #
+        #     G'*z + A'*y = 0,  h'*z + b'*y = -1,  z >= 0.
+
+        if pres > FEASTOL and rescert < float('inf'):
+            ind = dims['l'] + sum(dims['q'])
+            for m in dims['s']:
+                misc.symm(zc, m, ind)
+                ind += m**2
+            t = -misc.sdot(h, zc, dims) - ydot(b, yc)
+            blas.scal(1.0/t, zc)
+            yscal(1.0/t, yc)
+            r = xnewcopy(q)
+            fA(yc, r, trans = 'T')
+            fG(zc, r, beta = 1.0, trans = 'T')
+            res = math.sqrt(xdot(r, r))
+            # The norms of h, b, z and y bound the terms of h'*z + b'*y = -1.
+            size = misc.snrm2(h, dims) * misc.snrm2(zc, dims) + \
+                math.sqrt(ydot(b, b)) * math.sqrt(ydot(yc, yc))
+            # w = [G; A] * r
+            wz, wy = matrix(0.0, (cdim, 1)), ynewcopy(b)
+            fG(r, wz)
+            fA(r, wy)
+            if size <= MAXCANCEL and res <= FEASTOL and isnull(res,
+                math.sqrt(misc.snrm2(wz, dims)**2 + ydot(wy, wy)),
+                math.sqrt(misc.snrm2(zc, dims)**2 + ydot(yc, yc))):
+                if show_progress:
+                    print("Certificate of primal infeasibility found.")
+                sol.update({ 'status': 'primal infeasible',
+                    'x': None, 's': None, 'y': yc, 'z': zc,
+                    'gap': None, 'relative gap': None,
+                    'primal objective': None, 'dual objective': 1.0,
+                    'primal infeasibility': None,
+                    'dual infeasibility': None,
+                    'primal slack': None,
+                    'dual slack': -misc.max_step(zc, dims),
+                    'residual as primal infeasibility certificate':
+                        res / resx0 })
+                return sol
+
+        # Certificate of dual infeasibility:
+        #
+        #     P*x = 0,  G*x + s = 0,  A*x = 0,  q'*x = -1,  s >= 0.
+
+        t = -xdot(q, xl)
+        if dres > FEASTOL and 0.0 < t < float('inf'):
+            xc, sc = xnewcopy(xl), matrix(sl)
+            xscal(1.0/t, xc)
+            blas.scal(1.0/t, sc)
+            rx = xnewcopy(q)
+            fP(xc, rx)
+            resx = math.sqrt(xdot(rx, rx))
+            ry = ynewcopy(b)
+            fA(xc, ry)
+            resy = math.sqrt(ydot(ry, ry))
+            rz = matrix(sc)
+            fG(xc, rz, beta = 1.0)
+            resz = misc.snrm2(rz, dims)
+            # wx = P*rx, wy = A'*ry, wz = G'*rz
+            wx, wy, wz = xnewcopy(q), xnewcopy(q), xnewcopy(q)
+            fP(rx, wx)
+            fA(ry, wy, trans = 'T')
+            fG(rz, wz, trans = 'T')
+            nrmx = math.sqrt(xdot(xc, xc))
+            size = math.sqrt(xdot(q, q)) * math.sqrt(xdot(xc, xc))
+            # The curvature x'*P*x must also be negligible compared to q'*x at
+            # the iterate xl = t*xc itself.  Otherwise the objective can have
+            # a minimum along xc.
+            curv = t * abs(xdot(xc, rx))
+            if size <= MAXCANCEL and max(resx, resy, resz) <= FEASTOL and \
+                curv <= 1e-2 and \
+                isnull(resx, math.sqrt(xdot(wx, wx)), nrmx) and \
+                isnull(resy, math.sqrt(xdot(wy, wy)), nrmx) and \
+                isnull(resz, math.sqrt(xdot(wz, wz)), nrmx):
+                if show_progress:
+                    print("Certificate of dual infeasibility found.")
+                sol.update({ 'status': 'dual infeasible',
+                    'x': xc, 's': sc, 'y': None, 'z': None,
+                    'gap': None, 'relative gap': None,
+                    'primal objective': -1.0, 'dual objective': None,
+                    'primal infeasibility': None,
+                    'dual infeasibility': None,
+                    'primal slack': -misc.max_step(sc, dims),
+                    'dual slack': None,
+                    'residual as dual infeasibility certificate':
+                        max(resx/resx0, resy/resy0, resz/resz0) })
+                return sol
+
+        if show_progress: print(message)
+        return sol
+
+
     for iters in range(MAXITERS + 1):
 
         # f0 = (1/2)*x'*P*x + q'*x + r and  rx = P*x + q + A'*y + G'*z.
@@ -2207,9 +2408,36 @@ def coneqp(P, q, G = None, h = None, dims = None, A = None, b = None,
             print("%2d: % 8.4e % 8.4e % 4.0e% 7.0e% 7.0e" \
                 %(iters, pcost, dcost, gap, pres, dres))
 
-        if ( pres <= FEASTOL and dres <= FEASTOL and ( gap <= ABSTOL or
-            (relgap is not None and relgap <= RELTOL) )) or \
-            iters == MAXITERS:
+        # The iterates of an infeasible problem can diverge until they
+        # overflow.  Stop at the last iterates that are still meaningful.
+        if gap == 0.0 and not (pres <= FEASTOL and dres <= FEASTOL) or \
+            not all(map(math.isfinite, (gap, pcost, dcost, pres, dres))):
+            return failure("Terminated (numerical difficulties).")
+        xcopy(x, xl)
+        ycopy(y, yl)
+        blas.copy(s, sl)
+        blas.copy(z, zl)
+        stats = (iters, gap, relgap, pcost, dcost, pres, dres)
+
+        # rcert = A'*y + G'*z.  This is not computed from rx, where it can be
+        # lost in the rounding error.
+        fA(y, rcert, trans = 'T')
+        fG(z, rcert, beta = 1.0, trans = 'T')
+        t = -misc.sdot(h, z, dims) - ydot(b, y)
+        if 0.0 < t < float('inf') and \
+            math.sqrt(xdot(rcert, rcert)) / t < rescert and \
+            misc.snrm2(h, dims) * (misc.snrm2(z, dims) / t) + \
+            math.sqrt(ydot(b, b)) * (math.sqrt(ydot(y, y)) / t) <= MAXCANCEL:
+            rescert = math.sqrt(xdot(rcert, rcert)) / t
+            ycopy(y, yc)
+            blas.copy(z, zc)
+
+        if iters == MAXITERS:
+            return failure("Terminated (maximum number of iterations "\
+                "reached).")
+
+        if pres <= FEASTOL and dres <= FEASTOL and ( gap <= ABSTOL or
+            (relgap is not None and relgap <= RELTOL) ):
             ind = dims['l'] + sum(dims['q'])
             for m in dims['s']:
                 misc.symm(s, m, ind)
@@ -2217,21 +2445,17 @@ def coneqp(P, q, G = None, h = None, dims = None, A = None, b = None,
                 ind += m**2
             ts = misc.max_step(s, dims)
             tz = misc.max_step(z, dims)
-            if iters == MAXITERS:
-                if show_progress:
-                    print("Terminated (maximum number of iterations "\
-                        "reached).")
-                status = 'unknown'
-            else:
-                if show_progress:
-                    print("Optimal solution found.")
-                status = 'optimal'
-            return { 'x': x,  'y': y,  's': s,  'z': z,  'status': status,
+            if show_progress:
+                print("Optimal solution found.")
+            return { 'x': x,  'y': y,  's': s,  'z': z,  'status': 'optimal',
                     'gap': gap,  'relative gap': relgap,
                     'primal objective': pcost,  'dual objective': dcost,
                     'primal infeasibility': pres,
                     'dual infeasibility': dres, 'primal slack': -ts,
-                    'dual slack': -tz , 'iterations': iters }
+                    'dual slack': -tz,
+                    'residual as primal infeasibility certificate': None,
+                    'residual as dual infeasibility certificate': None,
+                    'iterations': iters }
 
 
         # Compute initial scaling W and scaled iterates:
@@ -2240,7 +2464,10 @@ def coneqp(P, q, G = None, h = None, dims = None, A = None, b = None,
         #
         # lmbdasq = lambda o lambda.
 
-        if iters == 0:  W = misc.compute_scaling(s, z, lmbda, dims)
+        if iters == 0:
+            try: W = misc.compute_scaling(s, z, lmbda, dims)
+            except (ValueError, ArithmeticError):
+                raise ValueError(BADSTART)
         misc.ssqr(lmbdasq, lmbda, dims)
 
 
@@ -2257,22 +2484,7 @@ def coneqp(P, q, G = None, h = None, dims = None, A = None, b = None,
         except ArithmeticError:
             if iters == 0:
                 raise ValueError("Rank(A) < p or Rank([P; A; G]) < n")
-            else:
-                ind = dims['l'] + sum(dims['q'])
-                for m in dims['s']:
-                    misc.symm(s, m, ind)
-                    misc.symm(z, m, ind)
-                    ind += m**2
-                ts = misc.max_step(s, dims)
-                tz = misc.max_step(z, dims)
-                if show_progress:
-                    print("Terminated (singular KKT matrix).")
-                return { 'x': x,  'y': y,  's': s,  'z': z,
-                    'status': 'unknown', 'gap': gap,
-                    'relative gap': relgap, 'primal objective': pcost,
-                    'dual objective': dcost, 'primal infeasibility': pres,
-                    'dual infeasibility': dres, 'primal slack': -ts,
-                    'dual slack': -tz, 'iterations': iters }
+            return failure("Terminated (singular KKT matrix).")
 
         # f4_no_ir(x, y, z, s) solves
         #
@@ -2402,25 +2614,11 @@ def coneqp(P, q, G = None, h = None, dims = None, A = None, b = None,
             except ArithmeticError:
                 if iters == 0:
                     raise ValueError("Rank(A) < p or Rank([P; A; G]) < n")
-                else:
-                    ind = dims['l'] + sum(dims['q'])
-                    for m in dims['s']:
-                        misc.symm(s, m, ind)
-                        misc.symm(z, m, ind)
-                        ind += m**2
-                    ts = misc.max_step(s, dims)
-                    tz = misc.max_step(z, dims)
-                    if show_progress:
-                        print("Terminated (singular KKT matrix).")
-                    return { 'x': x,  'y': y,  's': s,  'z': z,
-                        'status': 'unknown', 'gap': gap,
-                        'relative gap': relgap, 'primal objective': pcost,
-                        'dual objective': dcost,
-                        'primal infeasibility': pres,
-                        'dual infeasibility': dres, 'primal slack': -ts,
-                        'dual slack': -tz, 'iterations': iters }
+                return failure("Terminated (singular KKT matrix).")
 
             dsdz = misc.sdot(ds, dz, dims)
+            if not math.isfinite(dsdz):
+                return failure("Terminated (numerical difficulties).")
 
             # Save ds o dz for Mehrotra correction
             if correction and i == 0:
@@ -2516,7 +2714,9 @@ def coneqp(P, q, G = None, h = None, dims = None, A = None, b = None,
 
 
         # Update lambda and scaling.
-        misc.update_scaling(W, lmbda, ds, dz)
+        try: misc.update_scaling(W, lmbda, ds, dz)
+        except (ValueError, ArithmeticError):
+            return failure("Terminated (numerical difficulties).")
 
 
         # Unscale s, z (unscaled variables are used only to compute
@@ -2547,6 +2747,7 @@ def coneqp(P, q, G = None, h = None, dims = None, A = None, b = None,
         gap = blas.dot(lmbda, lmbda)
 
 
+@_timed
 def lp(c, G, h, A = None, b = None, kktsolver = None, solver = None, primalstart = None,
     dualstart = None, **kwargs):
     """
@@ -2596,7 +2797,8 @@ def lp(c, G, h, A = None, b = None, kktsolver = None, solver = None, primalstart
         'primal objective', 'dual objective', 'gap', 'relative gap',
         'primal infeasibility', 'dual infeasibility', 'primal slack',
         'dual slack', 'residual as primal infeasibility certificate',
-        'residual as dual infeasibility certificate'.
+        'residual as dual infeasibility certificate',
+        'solve time'.
 
         The 'status' field has values 'optimal', 'primal infeasible',
         'dual infeasible', or 'unknown'.  The values of the other fields
@@ -2889,6 +3091,49 @@ def lp(c, G, h, A = None, b = None, kktsolver = None, solver = None, primalstart
             pres, dres = max(resy, resz), resx
             pinfres, dinfres = None, None
 
+        elif solver == 'osqp' and status == 'primal infeasible':
+
+            # Scale the certificate so that h'*z + b'*y = -1.
+            hz, by = blas.dot(h, z),  blas.dot(b, y)
+            blas.scal(1.0 / (-hz - by), y)
+            blas.scal(1.0 / (-hz - by), z)
+
+            # rx = -A'*y - G'*z
+            rx = matrix(0.0, (n,1))
+            base.gemv(A, y, rx, alpha = -1.0, trans = 'T')
+            base.gemv(G, z, rx, alpha = -1.0, beta = 1.0, trans = 'T')
+            pinfres = blas.nrm2(rx) / max(1.0, blas.nrm2(c))
+            dinfres = None
+
+            x, s = None, None
+            pres, dres = None, None
+            pcost, dcost = None, 1.0
+            gap, relgap = None, None
+            pslack = None
+            dslack = -misc.max_step(z, {'l': m, 's': [], 'q': []})
+
+        elif solver == 'osqp' and status == 'dual infeasible':
+
+            # Scale the certificate so that c'*x = -1.
+            blas.scal(-1.0 / blas.dot(c, x), x)
+            s = matrix(0.0, (m,1))
+            base.gemv(G, x, s, alpha = -1.0)
+
+            # ry = A*x
+            ry = matrix(0.0, (p,1))
+            base.gemv(A, x, ry)
+
+            # G*x + s is zero by construction.
+            dinfres = blas.nrm2(ry) / max(1.0, blas.nrm2(b))
+            pinfres = None
+
+            z, y = None, None
+            pres, dres = None, None
+            pcost, dcost = -1.0, None
+            gap, relgap = None, None
+            pslack = -misc.max_step(s, {'l': m, 's': [], 'q': []})
+            dslack = None
+
         else:
             s = None
             pcost, dcost = None, None
@@ -3041,6 +3286,7 @@ def lp(c, G, h, A = None, b = None, kktsolver = None, solver = None, primalstart
         dualstart, kktsolver = kktsolver, options = options)
 
 
+@_timed
 def socp(c, Gl = None, hl = None, Gq = None, hq = None, A = None, b = None,
     kktsolver = None, solver = None, primalstart = None, dualstart = None, **kwargs):
 
@@ -3108,7 +3354,8 @@ def socp(c, Gl = None, hl = None, Gq = None, hq = None, A = None, b = None,
         'zq', 'y', 'primal objective', 'dual objective', 'gap',
         'relative gap',  'primal infeasibility', 'dual infeasibility',
         'primal slack', 'dual slack', 'residual as primal infeasibility
-        certificate', 'residual as dual infeasibility certificate'.
+        certificate', 'residual as dual infeasibility certificate',
+        'solve time'.
 
         The 'status' field has values 'optimal', 'primal infeasible',
         'dual infeasible', or 'unknown'.  The values of the other fields
@@ -3305,6 +3552,8 @@ def socp(c, Gl = None, hl = None, Gq = None, hq = None, A = None, b = None,
         The MOSEK parameters can me modified by adding an entry
         options['mosek'], containing a dictionary with MOSEK
         parameter/value pairs, as described in the MOSEK documentation.
+        The keys are members of mosek.iparam, mosek.dparam, mosek.sparam, or
+        strings such as 'MSK_IPAR_LOG'.
 
         Options that are not recognized are replaced by their default
         values.
@@ -3381,7 +3630,7 @@ def socp(c, Gl = None, hl = None, Gq = None, hq = None, A = None, b = None,
         rh = matrix([ blas.nrm2(hl) ] + [ blas.nrm2(hqk) for hqk in hq ])
         resz0 = max(1.0, blas.nrm2(rh))
 
-        if solsta in (mosek.solsta.optimal, getattr(mosek.solsta,'near_optimal')):
+        if solsta in (mosek.solsta.optimal, getattr(mosek.solsta,'near_optimal',None)):
             if solsta is mosek.solsta.optimal: status = 'optimal'
             else: status = 'near optimal'
 
@@ -3594,6 +3843,7 @@ def socp(c, Gl = None, hl = None, Gq = None, hq = None, A = None, b = None,
     return sol
 
 
+@_timed
 def sdp(c, Gl = None, hl = None, Gs = None, hs = None, A = None, b = None,
     kktsolver = None, solver = None, primalstart = None, dualstart = None, **kwargs):
     """
@@ -3668,7 +3918,8 @@ def sdp(c, Gl = None, hl = None, Gs = None, hs = None, A = None, b = None,
         'zs', 'y', 'primal objective', 'dual objective', 'gap',
         'relative gap',  'primal infeasibility', 'dual infeasibility',
         'primal slack', 'dual slack', 'residual as primal infeasibility
-        certificate', 'residual as dual infeasibility certificate'.
+        certificate', 'residual as dual infeasibility certificate',
+        'solve time'.
 
         The 'status' field has values 'optimal', 'primal infeasible',
         'dual infeasible', or 'unknown'.  The values of the other fields
@@ -3897,7 +4148,7 @@ def sdp(c, Gl = None, hl = None, Gs = None, hs = None, A = None, b = None,
     ms = [ int(math.sqrt(G.size[0])) for G in Gs ]
     a = [ k for k in range(len(ms)) if ms[k]**2 != Gs[k].size[0] ]
     if a: raise TypeError("the squareroot of the number of rows in "\
-        "'Gs[%d]' is not an integer" %k)
+        "'Gs[%d]' is not an integer" %a[0])
     if hs is None: hs = []
     if not isinstance(hs,list) or len(hs) != len(ms) \
       or [ h for h in hs if not isinstance(h,(matrix,spmatrix)) or h.typecode != 'd' ]:
@@ -4184,6 +4435,7 @@ def sdp(c, Gl = None, hl = None, Gs = None, hs = None, A = None, b = None,
     return sol
 
 
+@_timed
 def qp(P, q, G = None, h = None, A = None, b = None, solver = None,
     kktsolver = None, initvals = None, **kwargs):
 
@@ -4222,9 +4474,12 @@ def qp(P, q, G = None, h = None, A = None, b = None, solver = None,
         Returns a dictionary with keys 'status', 'x', 's', 'y', 'z',
         'primal objective', 'dual objective', 'gap', 'relative gap',
         'primal infeasibility, 'dual infeasibility', 'primal slack',
-        'dual slack'.
+        'dual slack', 'residual as primal infeasibility certificate',
+        'residual as dual infeasibility certificate', 'solve time'.  The
+        default solver also returns 'iterations'.
 
-        The 'status' field has values 'optimal' or 'unknown'.
+        The 'status' field has values 'optimal', 'primal infeasible',
+        'dual infeasible', or 'unknown'.
         If the status is 'optimal', 'x', 's', 'y', 'z' are an approximate
         solution of the primal and dual optimal solutions
 
@@ -4233,11 +4488,17 @@ def qp(P, q, G = None, h = None, A = None, b = None, solver = None,
             s >= 0, z >= 0
             s'*z = o.
 
+        The status is 'primal infeasible' or 'dual infeasible' if the
+        algorithm stops without a solution and the iterates provide a
+        certificate of infeasibility.  The fields then have the same meaning
+        as described below for the MOSEK solver.
+
         If the status is 'unknown', 'x', 's', 'y', 'z' are the last
         iterates before termination.  These satisfy s > 0 and z > 0, but
         are not necessarily feasible.
 
-        The values of the other fields are defined as follows.
+        The values of the other fields are defined as follows if the status
+        is 'optimal' or 'unknown'.
 
         - 'primal objective': the primal objective (1/2)*x'*P*x + q'*x.
 
@@ -4274,6 +4535,8 @@ def qp(P, q, G = None, h = None, A = None, b = None, solver = None,
 
         - 'primal slack': the smallest primal slack, min_k s_k.
         - 'dual slack': the smallest dual slack, min_k z_k.
+        - 'residual as primal infeasibility certificate' and
+          'residual as dual infeasibility certificate': None.
 
         If the exit status is 'optimal', then the primal and dual
         infeasibilities are guaranteed to be less than
@@ -4288,17 +4551,12 @@ def qp(P, q, G = None, h = None, A = None, b = None, solver = None,
         are small, then x, y, s, z are close to optimal.
 
 
-    Output arguments (MOSEK solver).
-
-        The return dictionary has two additional fields
-        'residual as primal infeasibility certificate' and
-        'residual as dual infeasibility certificate', and 'status' field
-        can also have the values 'primal infeasible' or 'dual infeasible'.
+    Output arguments (MOSEK and OSQP solvers).
 
         If the exit status is 'optimal', the different fields have the
         same meaning as for the default solver, but the the magnitude of
-        the residuals and duality gap is controlled by the MOSEK exit
-        criteria.  The 'residual as primal infeasibility certificate' and
+        the residuals and duality gap is controlled by the exit criteria
+        of the solver.  The 'residual as primal infeasibility certificate' and
         'residual as dual infeasibility certificate' are None.
 
         Status 'primal infeasible'.
@@ -4361,6 +4619,8 @@ def qp(P, q, G = None, h = None, A = None, b = None, solver = None,
         The MOSEK parameters can me modified by adding an entry
         options['mosek'], containing a dictionary with MOSEK
         parameter/value pairs, as described in the MOSEK documentation.
+        The keys are members of mosek.iparam, mosek.dparam, mosek.sparam, or
+        strings such as 'MSK_IPAR_LOG'.
 
         Options that are not recognized are replaced by their default
         values.
@@ -4402,10 +4662,10 @@ def qp(P, q, G = None, h = None, A = None, b = None, solver = None,
             if isinstance(A, matrix):
                 A = sparse(A)
 
-            # OSQP read the upper triangular
-            # P = P.T
+            # osqp.qp() reads the upper triangular part of its argument P, and
+            # only the lower triangular part of P is referenced here.
             opts = options.get('osqp',None)
-            solsta, x, z, y = osqp.qp(q, G, h, A, b, P, options=opts)
+            solsta, x, z, y = osqp.qp(q, G, h, A, b, P.T, options=opts)
         
         elif solver == 'gurobi':
             try:
@@ -4483,7 +4743,8 @@ def qp(P, q, G = None, h = None, A = None, b = None, solver = None,
             pres, dres = max(resy, resz), resx
             pinfres, dinfres = None, None
 
-        elif solver == 'mosek' and solsta == mosek.solsta.prim_infeas_cer:
+        elif (solver == 'mosek' and solsta == mosek.solsta.prim_infeas_cer) \
+            or (solver == 'osqp' and solsta == 'primal infeasible'):
             status = 'primal infeasible'
 
             hz, by = blas.dot(h, z),  blas.dot(b, y)
@@ -4506,7 +4767,8 @@ def qp(P, q, G = None, h = None, A = None, b = None, solver = None,
             dslack = -misc.max_step(z, dims)
             pslack = None
 
-        elif solver == 'mosek' and solsta == mosek.solsta.dual_infeas_cer:
+        elif (solver == 'mosek' and solsta == mosek.solsta.dual_infeas_cer) \
+            or (solver == 'osqp' and solsta == 'dual infeasible'):
             status = 'dual infeasible'
             qx = blas.dot(q,x)
             blas.scal(-1.0/qx, x)

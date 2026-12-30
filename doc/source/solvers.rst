@@ -831,19 +831,16 @@ Geometric Programming
               \nabla f_1(x) & \cdots \nabla f_m(x) & G^T
               \end{array} \right] \right) = n,
 
-    for all :math:`x` and all positive :math:`z`.  The second condition fails,
-    for example, if there are no constraints and the rows of ``F`` do not span
-    :math:`\mathbf{R}^n`.
+    for all :math:`x` and all positive :math:`z`.
 
-    If a rank condition does not hold, :func:`gp` can raise a
-    :exc:`ValueError` with the message ``Rank(A) < p or
-    Rank([H(x); A; Df(x); G]) < n``.  In that case, try the argument
-    ``kktsolver = 'ldl'`` with a small positive value of the parameter
-    :const:`'kktreg'`, described in the section :ref:`s-parameters2`:
-
-    ::
-
-        solvers.gp(K, F, g, kktsolver = 'ldl', options = {'kktreg': 1e-9})
+    The last condition does not hold if, for example, the columns of ``F``
+    are linearly dependent and there are no other constraints.  By default,
+    if the KKT matrix is singular, :func:`gp` makes a second attempt with
+    ``kktsolver`` equal to :const:`'ldl'` and the regularization parameter
+    ``solvers.options['kktreg']``, or :const:`1e-9` if this parameter is not
+    specified.  If the second attempt does not find an optimal solution
+    either, the outcome of the first one is reported.  There is no second
+    attempt if ``kktsolver`` is specified or if ``kktreg`` is zero.
 
 As an example, we solve the small GP of section 2.4 of the paper
 `A Tutorial on Geometric Programming
@@ -1279,7 +1276,12 @@ adding entries with the following key values.
     this number to the first :math:`n` diagonal entries of the KKT matrix and
     subtracts it from the others.  The matrix is then nonsingular even if the
     rank conditions do not hold.  The other KKT solvers do not use the
-    regularization.
+    regularization.  :func:`gp <kvxopt.solvers.gp>` also uses this
+    parameter in its second attempt, with the default value :const:`1e-9`.
+
+The output dictionaries of :func:`cp`, :func:`cpl` and :func:`gp` also have
+the entries :const:`'iterations'`, the number of iterations, and
+:const:`'solve time'`, the time spent in the call, in seconds.
 
 For example the command
 

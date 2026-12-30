@@ -42,8 +42,11 @@ spmatrix * SpMatrix_New(int_t, int_t, int_t, int ) ;
 spmatrix * SpMatrix_NewFromMatrix(matrix *, int) ;
 spmatrix * SpMatrix_NewFromSpMatrix(spmatrix *, int) ;
 spmatrix * SpMatrix_NewFromIJV(matrix *, matrix *, matrix *, int_t, int_t, int) ;
-spmatrix * SpMatrix_Trans(spmatrix *, int);
+spmatrix * SpMatrix_Trans(spmatrix *);
 void free_ccs(ccs *);
+spmatrix * SpMatrix_NewFromSciPy(PyObject *, int);
+PyObject * scalar_to_number(PyObject *);
+PyObject * convert_blocks(PyObject *);
 int get_id(void *val, int val_type);
 
 extern int (*sp_axpy[])(number, void *, void *, int, int, int, void **) ;
@@ -95,7 +98,11 @@ void (*write_num[])(void *, int, void *, int) = {
     write_inum, write_dnum, write_znum };
 
 static PyObject * inum2PyObject(void *src, int i) {
+#if PY_MAJOR_VERSION >= 3
+  return PyLong_FromSsize_t(((int_t *)src)[i]);
+#else
   return Py_BuildValue("l", ((int_t *)src)[i]);
+#endif
 }
 
 static PyObject * dnum2PyObject(void *src, int i) {
@@ -132,7 +139,8 @@ convert_inum(void *dest, void *val, int val_id, int_t offset)
   } else { /* PyNumber */
 #if PY_MAJOR_VERSION >= 3
     if (PyLong_Check((PyObject *)val)) {
-      *(int_t *)dest = PyLong_AS_LONG((PyObject *)val); return 0;
+      *(int_t *)dest = PyLong_AsSsize_t((PyObject *)val);
+      return (*(int_t *)dest == -1 && PyErr_Occurred()) ? -1 : 0;
     }
 #else
     if (PyInt_Check((PyObject *)val)) {
@@ -159,7 +167,7 @@ convert_dnum(void *dest, void *val, int val_id, int_t offset)
     if (PyInt_Check((PyObject *)val) || PyFloat_Check((PyObject *)val)) {
 #endif
       *(double *)dest = PyFloat_AsDouble((PyObject *)val);
-      return 0;
+      return (*(double *)dest == -1.0 && PyErr_Occurred()) ? -1 : 0;
     }
     else PY_ERR_INT(PyExc_TypeError,"cannot cast argument as double");
   }
@@ -192,6 +200,7 @@ convert_znum(void *dest, void *val, int val_id, int_t offset)
     }
   } else { /* PyNumber */
     Py_complex c = PyComplex_AsCComplex((PyObject *)val);
+    if (c.real == -1.0 && PyErr_Occurred()) return -1;
 #ifndef _MSC_VER
     *(double complex *)dest = c.real + I*c.imag;
 #else
@@ -204,8 +213,14 @@ convert_znum(void *dest, void *val, int val_id, int_t offset)
 int (*convert_num[])(void *, void *, int, int_t) = {
     convert_inum, convert_dnum, convert_znum };
 
-extern void daxpy_(int *, void *, void *, int *, void *, int *) ;
-extern void zaxpy_(int *, void *, void *, int *, void *, int *) ;
+#ifndef _MSC_VER
+typedef double complex complex_t;
+#else
+typedef _Dcomplex complex_t;
+#endif
+
+extern void daxpy_(int *, double *, double *, int *, double *, int *) ;
+extern void zaxpy_(int *, complex_t *, complex_t *, int *, complex_t *, int *) ;
 
 static void i_axpy(int *n, void *a, void *x, int *incx, void *y, int *incy) {
   int i;
@@ -214,11 +229,19 @@ static void i_axpy(int *n, void *a, void *x, int *incx, void *y, int *incy) {
   }
 }
 
-void (*axpy[])(int *, void *, void *, int *, void *, int *) = {
-    i_axpy, daxpy_, zaxpy_ };
+static void d_axpy(int *n, void *a, void *x, int *incx, void *y, int *incy) {
+  daxpy_(n, a, x, incx, y, incy);
+}
 
-extern void dscal_(int *, void *, void *, int *) ;
-extern void zscal_(int *, void *, void *, int *) ;
+static void z_axpy(int *n, void *a, void *x, int *incx, void *y, int *incy) {
+  zaxpy_(n, a, x, incx, y, incy);
+}
+
+void (*axpy[])(int *, void *, void *, int *, void *, int *) = {
+    i_axpy, d_axpy, z_axpy };
+
+extern void dscal_(int *, double *, double *, int *) ;
+extern void zscal_(int *, complex_t *, complex_t *, int *) ;
 
 /* we dont implement a BLAS iscal */
 static void i_scal(int *n, void *a, void *x, int *incx) {
@@ -228,12 +251,20 @@ static void i_scal(int *n, void *a, void *x, int *incx) {
   }
 }
 
-void (*scal[])(int *, void *, void *, int *) = { i_scal, dscal_, zscal_ };
+static void d_scal(int *n, void *a, void *x, int *incx) {
+  dscal_(n, a, x, incx);
+}
 
-extern void dgemm_(char *, char *, int *, int *, int *, void *, void *,
-    int *, void *, int *, void *, void *, int *) ;
-extern void zgemm_(char *, char *, int *, int *, int *, void *, void *,
-    int *, void *, int *, void *, void *, int *) ;
+static void z_scal(int *n, void *a, void *x, int *incx) {
+  zscal_(n, a, x, incx);
+}
+
+void (*scal[])(int *, void *, void *, int *) = { i_scal, d_scal, z_scal };
+
+extern void dgemm_(char *, char *, int *, int *, int *, double *, double *,
+    int *, double *, int *, double *, double *, int *) ;
+extern void zgemm_(char *, char *, int *, int *, int *, complex_t *,
+    complex_t *, int *, complex_t *, int *, complex_t *, complex_t *, int *) ;
 
 /* we dont implement a BLAS igemm */
 static void i_gemm(char *transA, char *transB, int *m, int *n, int *k,
@@ -250,34 +281,100 @@ static void i_gemm(char *transA, char *transB, int *m, int *n, int *k,
   }
 }
 
+static void d_gemm(char *transA, char *transB, int *m, int *n, int *k,
+    void *alpha, void *A, int *ldA, void *B, int *ldB, void *beta,
+    void *C, int *ldC)
+{
+  dgemm_(transA, transB, m, n, k, alpha, A, ldA, B, ldB, beta, C, ldC);
+}
+
+static void z_gemm(char *transA, char *transB, int *m, int *n, int *k,
+    void *alpha, void *A, int *ldA, void *B, int *ldB, void *beta,
+    void *C, int *ldC)
+{
+  zgemm_(transA, transB, m, n, k, alpha, A, ldA, B, ldB, beta, C, ldC);
+}
+
 void (*gemm[])(char *, char *, int *, int *, int *, void *, void *, int *,
-    void *, int *, void *, void *, int *) = { i_gemm, dgemm_, zgemm_ };
+    void *, int *, void *, void *, int *) = { i_gemm, d_gemm, z_gemm };
 
-extern void dgemv_(char *, int *, int *, void *, void *, int *, void *,
-    int *, void *, void *, int *);
-extern void zgemv_(char *, int *, int *, void *, void *, int *, void *,
-    int *, void *, void *, int *);
+extern void dgemv_(char *, int *, int *, double *, double *, int *, double *,
+    int *, double *, double *, int *);
+extern void zgemv_(char *, int *, int *, complex_t *, complex_t *, int *,
+    complex_t *, int *, complex_t *, complex_t *, int *);
+
+static void d_gemv(char *trans, int *m, int *n, void *alpha, void *A,
+    int *ldA, void *x, int *incx, void *beta, void *y, int *incy)
+{
+  dgemv_(trans, m, n, alpha, A, ldA, x, incx, beta, y, incy);
+}
+
+static void z_gemv(char *trans, int *m, int *n, void *alpha, void *A,
+    int *ldA, void *x, int *incx, void *beta, void *y, int *incy)
+{
+  zgemv_(trans, m, n, alpha, A, ldA, x, incx, beta, y, incy);
+}
+
 static void (*gemv[])(char *, int *, int *, void *, void *, int *, void *,
-    int *, void *, void *, int *) = { NULL, dgemv_, zgemv_ };
+    int *, void *, void *, int *) = { NULL, d_gemv, z_gemv };
 
-extern void dsyrk_(char *, char *, int *, int *, void *, void *,
-    int *, void *, void *, int *);
-extern void zsyrk_(char *, char *, int *, int *, void *, void *,
-    int *, void *, void *, int *);
+extern void dsyrk_(char *, char *, int *, int *, double *, double *,
+    int *, double *, double *, int *);
+extern void zsyrk_(char *, char *, int *, int *, complex_t *, complex_t *,
+    int *, complex_t *, complex_t *, int *);
+
+static void d_syrk(char *uplo, char *trans, int *n, int *k, void *alpha,
+    void *A, int *ldA, void *beta, void *C, int *ldC)
+{
+  dsyrk_(uplo, trans, n, k, alpha, A, ldA, beta, C, ldC);
+}
+
+static void z_syrk(char *uplo, char *trans, int *n, int *k, void *alpha,
+    void *A, int *ldA, void *beta, void *C, int *ldC)
+{
+  zsyrk_(uplo, trans, n, k, alpha, A, ldA, beta, C, ldC);
+}
+
 void (*syrk[])(char *, char *, int *, int *, void *, void *,
-    int *, void *, void *, int *) = { NULL, dsyrk_, zsyrk_ };
+    int *, void *, void *, int *) = { NULL, d_syrk, z_syrk };
 
-extern void dsymv_(char *, int *, void *, void *, int *, void *, int *,
-    void *, void *, int *);
-extern void zsymv_(char *, int *, void *, void *, int *, void *, int *,
-    void *, void *, int *);
+extern void dsymv_(char *, int *, double *, double *, int *, double *, int *,
+    double *, double *, int *);
+extern void zsymv_(char *, int *, complex_t *, complex_t *, int *,
+    complex_t *, int *, complex_t *, complex_t *, int *);
+
+static void d_symv(char *uplo, int *n, void *alpha, void *A, int *ldA,
+    void *x, int *incx, void *beta, void *y, int *incy)
+{
+  dsymv_(uplo, n, alpha, A, ldA, x, incx, beta, y, incy);
+}
+
+static void z_symv(char *uplo, int *n, void *alpha, void *A, int *ldA,
+    void *x, int *incx, void *beta, void *y, int *incy)
+{
+  zsymv_(uplo, n, alpha, A, ldA, x, incx, beta, y, incy);
+}
+
 void (*symv[])(char *, int *, void *, void *, int *, void *, int *,
-    void *, void *, int *) = { NULL, dsymv_, zsymv_ };
+    void *, void *, int *) = { NULL, d_symv, z_symv };
 
-extern double dlange_(char *, int *, int *, void *, int *, void *);
-extern double zlange_(char *, int *, int *, void *, int *, void *);
+extern double dlange_(char *, int *, int *, double *, int *, double *);
+extern double zlange_(char *, int *, int *, complex_t *, int *, double *);
+
+static double d_lange(char *norm, int *m, int *n, void *A, int *ldA,
+    void *work)
+{
+  return dlange_(norm, m, n, A, ldA, work);
+}
+
+static double z_lange(char *norm, int *m, int *n, void *A, int *ldA,
+    void *work)
+{
+  return zlange_(norm, m, n, A, ldA, work);
+}
+
 double (*lange[])(char *, int *, int *, void *, int *, void *) =
-{ NULL, dlange_, zlange_ };
+{ NULL, d_lange, z_lange };
 
 static void mtx_iabs(void *src, void *dest, int n) {
   int i;
@@ -799,14 +896,14 @@ static PyObject* base_gemv(PyObject *self, PyObject *args, PyObject *kwrds)
     err_buf_len("A");
 
   if (ox < 0) err_nn_int("offsetx");
-  if ((trans == 'N' && n > 0 && ox + (n-1)*abs(ix) + 1 > MAT_LGT(x)) ||
+  if ((trans == 'N' && n > 0 && ox + (n-1)*llabs(ix) + 1 > MAT_LGT(x)) ||
       ((trans == 'T' || trans == 'C') && m > 0 &&
-          ox + (m-1)*abs(ix) + 1 > MAT_LGT(x))) err_buf_len("x");
+          ox + (m-1)*llabs(ix) + 1 > MAT_LGT(x))) err_buf_len("x");
 
   if (oy < 0) err_nn_int("offsety");
-  if ((trans == 'N' && oy + (m-1)*abs(iy) + 1 > MAT_LGT(y)) ||
+  if ((trans == 'N' && oy + (m-1)*llabs(iy) + 1 > MAT_LGT(y)) ||
       ((trans == 'T' || trans == 'C') &&
-          oy + (n-1)*abs(iy) + 1 > MAT_LGT(y))) err_buf_len("y");
+          oy + (n-1)*llabs(iy) + 1 > MAT_LGT(y))) err_buf_len("y");
 
   if (ao && convert_num[MAT_ID(x)](&a, ao, 1, 0)) err_type("alpha");
   if (bo && convert_num[MAT_ID(x)](&b, bo, 1, 0)) err_type("beta");
@@ -817,10 +914,11 @@ static PyObject* base_gemv(PyObject *self, PyObject *args, PyObject *kwrds)
 
   if (Matrix_Check(A)) {
     int ldA = MAX(1,X_NROWS(A));
+    int abs_iy = ABS_INC(iy);  /* BLAS scal ignores negative increments */
     if (trans == 'N' && n == 0)
-      scal[id](&m, (bo ? &b : &Zero[id]), (unsigned char*)MAT_BUF(y)+oy*E_SIZE[id], &iy);
+      scal[id](&m, (bo ? &b : &Zero[id]), (unsigned char*)MAT_BUF(y)+oy*E_SIZE[id], &abs_iy);
     else if ((trans == 'T' || trans == 'C') && m == 0)
-      scal[id](&n, (bo ? &b : &Zero[id]), (unsigned char*)MAT_BUF(y)+oy*E_SIZE[id], &iy);
+      scal[id](&n, (bo ? &b : &Zero[id]), (unsigned char*)MAT_BUF(y)+oy*E_SIZE[id], &abs_iy);
     else
 #if PY_MAJOR_VERSION >= 3
       gemv[id](&trans_, &m, &n, (ao ? &a : &One[id]),
@@ -1044,11 +1142,11 @@ static PyObject* base_symv(PyObject *self, PyObject *args, PyObject *kwrds)
   if (n == 0) return Py_BuildValue("");
 
   if (oA < 0) err_nn_int("offsetA");
-  if (oA + (n-1)*ldA + n > len(A)) err_buf_len("A");
+  if (oA + (n-1LL)*ldA + n > len(A)) err_buf_len("A");
   if (ox < 0) err_nn_int("offsetx");
-  if (ox + (n-1)*abs(ix) + 1 > len(x)) err_buf_len("x");
+  if (ox + (n-1)*llabs(ix) + 1 > len(x)) err_buf_len("x");
   if (oy < 0) err_nn_int("offsety");
-  if (oy + (n-1)*abs(iy) + 1 > len(y)) err_buf_len("y");
+  if (oy + (n-1)*llabs(iy) + 1 > len(y)) err_buf_len("y");
 
   if (ao && convert_num[id](&a, ao, 1, 0)) err_type("alpha");
   if (bo && convert_num[id](&b, bo, 1, 0)) err_type("beta");
@@ -1099,12 +1197,15 @@ static char doc_sparse[] =
     "otherwise when a list of lists is specified, then the inner lists\n"
     "specify the different block-columns.  Each block element must be either\n"
     "a dense or sparse matrix, or a scalar,  and dense matrices are converted\n"
-    "to sparse format by removing 0 elements.\n\n"
+    "to sparse format by removing 0 elements.  SciPy sparse matrices are\n"
+    "accepted wherever a sparse matrix is.\n\n"
     "ARGUMENTS\n"
     "x       a single matrix, or a list of matrices and scalars, or a list of\n"
     "        lists of matrices and scalars\n\n"
     "tc      typecode character 'd' or 'z'.";
 
+
+static PyObject * sparse_from_object(PyObject *Objx, int id);
 
 static PyObject *
 sparse(PyTypeObject *type, PyObject *args, PyObject *kwds)
@@ -1126,6 +1227,19 @@ sparse(PyTypeObject *type, PyObject *args, PyObject *kwds)
   if (tc && !(VALID_TC_SP(tc))) PY_ERR_TYPE("tc must be 'd' or 'z'");
   int id = (tc ? TC2ID(tc) : -1);
 
+  if (IS_SCIPY_SPARSE(Objx)) {
+    /* the second step removes the zeros */
+    PyObject *tmp = (PyObject *)SpMatrix_NewFromSciPy(Objx, id);
+    if (!tmp) return NULL;
+    PyObject *ret = sparse_from_object(tmp, id);
+    Py_DECREF(tmp);
+    return ret;
+  }
+  return sparse_from_object(Objx, id);
+}
+
+static PyObject * sparse_from_object(PyObject *Objx, int id)
+{
   spmatrix *ret = NULL;
   /* a matrix */
   if (Matrix_Check(Objx)) {
@@ -1180,6 +1294,12 @@ sparse(PyTypeObject *type, PyObject *args, PyObject *kwds)
 
     for (jk=0; jk<SP_NCOLS(Objx); jk++)
       SP_COL(ret)[jk+1] += SP_COL(ret)[jk];
+
+    if (id != -1 && id != SP_ID(ret)) {
+      spmatrix *tmp = ret;
+      ret = SpMatrix_NewFromSpMatrix(tmp, id);
+      Py_DECREF(tmp);
+    }
   }
 
   /* x is a list of lists */
@@ -1198,14 +1318,28 @@ static char doc_spdiag[] =
     "diag      a matrix with a single row or column,  or a list of matrices\n"
     "          and scalars.";
 
+static PyObject * spdiag_from_blocks(PyObject *diag);
+
 static PyObject *
 spdiag(PyTypeObject *type, PyObject *args, PyObject *kwds)
 {
-  PyObject *diag = NULL, *Dk;
+  PyObject *diag = NULL, *ret;
   static char *kwlist[] = { "diag", NULL};
 
   if (!PyArg_ParseTupleAndKeywords(args, kwds, "O:spdiag", kwlist, &diag))
     return NULL;
+
+  if (!PyList_Check(diag)) return spdiag_from_blocks(diag);
+
+  if (!(diag = convert_blocks(diag))) return NULL;
+  ret = spdiag_from_blocks(diag);
+  Py_DECREF(diag);
+  return ret;
+}
+
+static PyObject * spdiag_from_blocks(PyObject *diag)
+{
+  PyObject *Dk;
 
   if ((!PyList_Check(diag) && !Matrix_Check(diag) && !SpMatrix_Check(diag)) ||
       (Matrix_Check(diag) &&
@@ -1264,10 +1398,10 @@ spdiag(PyTypeObject *type, PyObject *args, PyObject *kwds)
 
   for (k=0; k<PyList_GET_SIZE(diag); k++) {
     Dk = PyList_GET_ITEM(diag, k);
-    if (!Matrix_Check(Dk) && !SpMatrix_Check(Dk) && !PyNumber_Check(Dk))
+    if (!Matrix_Check(Dk) && !SpMatrix_Check(Dk) && !PY_NUMBER(Dk))
       PY_ERR_TYPE("invalid element in diag");
 
-    if (PyNumber_Check(Dk)) {
+    if (PY_NUMBER(Dk)) {
       int scalarid = (PyComplex_Check(Dk) ? COMPLEX :
       (PyFloat_Check(Dk) ? DOUBLE : INT));
       id = MAX(id, scalarid);
@@ -1291,12 +1425,12 @@ spdiag(PyTypeObject *type, PyObject *args, PyObject *kwds)
   for (k=0; k<PyList_GET_SIZE(diag); k++) {
     Dk = PyList_GET_ITEM(diag, k);
 
-    if (PyNumber_Check(Dk)) {
+    if (PY_NUMBER(Dk)) {
       SP_COL(ret)[n+1] = SP_COL(ret)[n] + 1;
       SP_ROW(ret)[idx] = n;
 
       number val;
-      convert_num[id](&val, Dk, 1, 0);
+      if (convert_num[id](&val, Dk, 1, 0)) { Py_DECREF(ret); return NULL; }
       write_num[id](SP_VAL(ret), idx, &val, 0);
       idx += 1;
       n   += 1;
@@ -1354,13 +1488,11 @@ spdiag(PyTypeObject *type, PyObject *args, PyObject *kwds)
 
 matrix * dense(spmatrix *self);
 
-PyObject * matrix_elem_max(PyObject *self, PyObject *args, PyObject *kwrds)
+static PyObject * elem_max(PyObject *A, PyObject *B)
 {
-  PyObject *A, *B;
-  if (!PyArg_ParseTuple(args, "OO:emax", &A, &B)) return NULL;
 
-  if (!(X_Matrix_Check(A) || PyNumber_Check(A)) ||
-      !(X_Matrix_Check(B) || PyNumber_Check(B)))
+  if (!(X_Matrix_Check(A) || PY_NUMBER(A)) ||
+      !(X_Matrix_Check(B) || PY_NUMBER(B)))
     PY_ERR_TYPE("arguments must be either matrices or python numbers");
 
   if (PyComplex_Check(A) || (X_Matrix_Check(A) && X_ID(A)==COMPLEX))
@@ -1369,27 +1501,27 @@ PyObject * matrix_elem_max(PyObject *self, PyObject *args, PyObject *kwrds)
   if (PyComplex_Check(B) || (X_Matrix_Check(B) && X_ID(B)==COMPLEX))
     PY_ERR_TYPE("ordering not defined for complex numbers");
 
-  int a_is_number = PyNumber_Check(A) ||
+  int a_is_number = PY_NUMBER(A) ||
       (Matrix_Check(A) && MAT_LGT(A) == 1) ||
       (SpMatrix_Check(A) && SP_LGT(A) == 1);
-  int b_is_number = PyNumber_Check(B) ||
+  int b_is_number = PY_NUMBER(B) ||
       (Matrix_Check(B) && MAT_LGT(B) == 1) ||
       (SpMatrix_Check(B) && SP_LGT(B) == 1);
 
-  int ida = PyNumber_Check(A) ? PyFloat_Check(A) : X_ID(A);
-  int idb = PyNumber_Check(B) ? PyFloat_Check(B) : X_ID(B);
+  int ida = PY_NUMBER(A) ? PyFloat_Check(A) : X_ID(A);
+  int idb = PY_NUMBER(B) ? PyFloat_Check(B) : X_ID(B);
   int id  = MAX( ida, idb );
 
   number a, b;
   if (a_is_number) {
-    if (PyNumber_Check(A) || Matrix_Check(A))
-      convert_num[id](&a, A, PyNumber_Check(A), 0);
+    if (PY_NUMBER(A) || Matrix_Check(A))
+      convert_num[id](&a, A, PY_NUMBER(A), 0);
     else
       a.d = ((SP_LGT(A) > 0) ? SP_VALD(A)[0] : 0.0);
   }
   if (b_is_number) {
-    if (PyNumber_Check(B) || Matrix_Check(B))
-      convert_num[id](&b, B, PyNumber_Check(B), 0);
+    if (PY_NUMBER(B) || Matrix_Check(B))
+      convert_num[id](&b, B, PY_NUMBER(B), 0);
     else
       b.d = ((SP_LGT(B) > 0) ? SP_VALD(B)[0] : 0.0);
   }
@@ -1397,7 +1529,7 @@ PyObject * matrix_elem_max(PyObject *self, PyObject *args, PyObject *kwrds)
   if ((a_is_number && b_is_number) &&
       (!X_Matrix_Check(A) && !X_Matrix_Check(B))) {
     if (id == INT)
-      return Py_BuildValue("i", MAX(a.i, b.i) );
+      return Py_BuildValue("n", MAX(a.i, b.i) );
     else
       return Py_BuildValue("d", MAX(a.d, b.d) );
   }
@@ -1533,13 +1665,11 @@ PyObject * matrix_elem_max(PyObject *self, PyObject *args, PyObject *kwrds)
   }
 }
 
-PyObject * matrix_elem_min(PyObject *self, PyObject *args, PyObject *kwrds)
+static PyObject * elem_min(PyObject *A, PyObject *B)
 {
-  PyObject *A, *B;
-  if (!PyArg_ParseTuple(args, "OO:emin", &A, &B)) return NULL;
 
-  if (!(X_Matrix_Check(A) || PyNumber_Check(A)) ||
-      !(X_Matrix_Check(B) || PyNumber_Check(B)))
+  if (!(X_Matrix_Check(A) || PY_NUMBER(A)) ||
+      !(X_Matrix_Check(B) || PY_NUMBER(B)))
     PY_ERR_TYPE("arguments must be either matrices or python numbers");
 
   if (PyComplex_Check(A) || (X_Matrix_Check(A) && X_ID(A)==COMPLEX))
@@ -1548,27 +1678,27 @@ PyObject * matrix_elem_min(PyObject *self, PyObject *args, PyObject *kwrds)
   if (PyComplex_Check(B) || (X_Matrix_Check(B) && X_ID(B)==COMPLEX))
     PY_ERR_TYPE("ordering not defined for complex numbers");
 
-  int a_is_number = PyNumber_Check(A) ||
+  int a_is_number = PY_NUMBER(A) ||
       (Matrix_Check(A) && MAT_LGT(A) == 1) ||
       (SpMatrix_Check(A) && SP_LGT(A) == 1);
-  int b_is_number = PyNumber_Check(B) ||
+  int b_is_number = PY_NUMBER(B) ||
       (Matrix_Check(B) && MAT_LGT(B) == 1) ||
       (SpMatrix_Check(B) && SP_LGT(B) == 1);
 
-  int ida = PyNumber_Check(A) ? PyFloat_Check(A) : X_ID(A);
-  int idb = PyNumber_Check(B) ? PyFloat_Check(B) : X_ID(B);
+  int ida = PY_NUMBER(A) ? PyFloat_Check(A) : X_ID(A);
+  int idb = PY_NUMBER(B) ? PyFloat_Check(B) : X_ID(B);
   int id  = MAX( ida, idb );
 
   number a, b;
   if (a_is_number) {
-    if (PyNumber_Check(A) || Matrix_Check(A))
-      convert_num[id](&a, A, PyNumber_Check(A), 0);
+    if (PY_NUMBER(A) || Matrix_Check(A))
+      convert_num[id](&a, A, PY_NUMBER(A), 0);
     else
       a.d = ((SP_LGT(A) > 0) ? SP_VALD(A)[0] : 0.0);
   }
   if (b_is_number) {
-    if (PyNumber_Check(B) || Matrix_Check(B))
-      convert_num[id](&b, B, PyNumber_Check(B), 0);
+    if (PY_NUMBER(B) || Matrix_Check(B))
+      convert_num[id](&b, B, PY_NUMBER(B), 0);
     else
       b.d = ((SP_LGT(B) > 0) ? SP_VALD(B)[0] : 0.0);
   }
@@ -1576,7 +1706,7 @@ PyObject * matrix_elem_min(PyObject *self, PyObject *args, PyObject *kwrds)
   if ((a_is_number && b_is_number) &&
       (!X_Matrix_Check(A) && !X_Matrix_Check(B))) {
     if (id == INT)
-      return Py_BuildValue("i", MIN(a.i, b.i) );
+      return Py_BuildValue("n", MIN(a.i, b.i) );
     else
       return Py_BuildValue("d", MIN(a.d, b.d) );
   }
@@ -1712,17 +1842,15 @@ PyObject * matrix_elem_min(PyObject *self, PyObject *args, PyObject *kwrds)
   }
 }
 
-PyObject * matrix_elem_mul(matrix *self, PyObject *args, PyObject *kwrds)
+static PyObject * elem_mul(PyObject *A, PyObject *B)
 {
-  PyObject *A, *B;
-  if (!PyArg_ParseTuple(args, "OO:emul", &A, &B)) return NULL;
 
-  if (!(X_Matrix_Check(A) || PyNumber_Check(A)) ||
-      !(X_Matrix_Check(B) || PyNumber_Check(B)))
+  if (!(X_Matrix_Check(A) || PY_NUMBER(A)) ||
+      !(X_Matrix_Check(B) || PY_NUMBER(B)))
     PY_ERR_TYPE("arguments must be either matrices or python numbers");
 
-  int a_is_number = PyNumber_Check(A) || (Matrix_Check(A) && MAT_LGT(A) == 1);
-  int b_is_number = PyNumber_Check(B) || (Matrix_Check(B) && MAT_LGT(B) == 1);
+  int a_is_number = PY_NUMBER(A) || (Matrix_Check(A) && MAT_LGT(A) == 1);
+  int b_is_number = PY_NUMBER(B) || (Matrix_Check(B) && MAT_LGT(B) == 1);
 
   int ida, idb;
 #if PY_MAJOR_VERSION >= 3
@@ -1746,14 +1874,14 @@ PyObject * matrix_elem_mul(matrix *self, PyObject *args, PyObject *kwrds)
   int id  = MAX( ida, idb );
 
   number a, b;
-  if (a_is_number) convert_num[id](&a, A, PyNumber_Check(A), 0);
-  if (b_is_number) convert_num[id](&b, B, PyNumber_Check(B), 0);
+  if (a_is_number) convert_num[id](&a, A, PY_NUMBER(A), 0);
+  if (b_is_number) convert_num[id](&b, B, PY_NUMBER(B), 0);
 
   if (a_is_number && b_is_number &&
       (!X_Matrix_Check(A) && !X_Matrix_Check(B))) {
     if (!X_Matrix_Check(A) && !X_Matrix_Check(B)) {
       if (id == INT)
-        return Py_BuildValue("i", a.i*b.i );
+        return Py_BuildValue("n", a.i*b.i );
       else if (id == DOUBLE)
         return Py_BuildValue("d", a.d*b.d );
       else {
@@ -1924,20 +2052,19 @@ PyObject * matrix_elem_mul(matrix *self, PyObject *args, PyObject *kwrds)
   }
 }
 
-PyObject * matrix_elem_div(matrix *self, PyObject *args, PyObject *kwrds)
+static PyObject * elem_div(PyObject *A, PyObject *B)
 {
-  PyObject *A, *B, *ret;
-  if (!PyArg_ParseTuple(args, "OO:ediv", &A, &B)) return NULL;
+  PyObject *ret;
 
-  if (!(X_Matrix_Check(A) || PyNumber_Check(A)) ||
-      !(X_Matrix_Check(B) || PyNumber_Check(B)))
+  if (!(X_Matrix_Check(A) || PY_NUMBER(A)) ||
+      !(X_Matrix_Check(B) || PY_NUMBER(B)))
     PY_ERR_TYPE("arguments must be either matrices or python numbers");
 
   if (SpMatrix_Check(B))
     PY_ERR_TYPE("elementwise division with sparse matrix\n");
 
-  int a_is_number = PyNumber_Check(A) || (Matrix_Check(A) && MAT_LGT(A) == 1);
-  int b_is_number = PyNumber_Check(B) || (Matrix_Check(B) && MAT_LGT(B) == 1);
+  int a_is_number = PY_NUMBER(A) || (Matrix_Check(A) && MAT_LGT(A) == 1);
+  int b_is_number = PY_NUMBER(B) || (Matrix_Check(B) && MAT_LGT(B) == 1);
 
   int ida, idb;
 #if PY_MAJOR_VERSION >= 3
@@ -1965,8 +2092,8 @@ PyObject * matrix_elem_div(matrix *self, PyObject *args, PyObject *kwrds)
 #endif
 
   number a, b;
-  if (a_is_number) convert_num[id](&a, A, PyNumber_Check(A), 0);
-  if (b_is_number) convert_num[id](&b, B, PyNumber_Check(B), 0);
+  if (a_is_number) convert_num[id](&a, A, PY_NUMBER(A), 0);
+  if (b_is_number) convert_num[id](&b, B, PY_NUMBER(B), 0);
 
   if ((a_is_number && b_is_number) &&
       (!X_Matrix_Check(A) && !Matrix_Check(B))) {
@@ -2078,6 +2205,41 @@ extern PyObject * matrix_acos(matrix *, PyObject *, PyObject *) ;
 extern PyObject * matrix_atan(matrix *, PyObject *, PyObject *) ;
 extern PyObject * matrix_conj(matrix *, PyObject *, PyObject *) ;
 
+
+/* Calls an elementwise function with NumPy scalars converted to numbers. */
+static PyObject * elem_apply(PyObject *args, const char *format,
+    PyObject *(*func)(PyObject *, PyObject *))
+{
+  PyObject *A, *B, *ret = NULL;
+  if (!PyArg_ParseTuple(args, format, &A, &B)) return NULL;
+
+  A = scalar_to_number(A);
+  B = scalar_to_number(B);
+  if (A && B) ret = func(A, B);
+  Py_XDECREF(A);
+  Py_XDECREF(B);
+  return ret;
+}
+
+PyObject * matrix_elem_max(PyObject *self, PyObject *args, PyObject *kwrds)
+{
+  return elem_apply(args, "OO:emax", elem_max);
+}
+
+PyObject * matrix_elem_min(PyObject *self, PyObject *args, PyObject *kwrds)
+{
+  return elem_apply(args, "OO:emin", elem_min);
+}
+
+PyObject * matrix_elem_mul(matrix *self, PyObject *args, PyObject *kwrds)
+{
+  return elem_apply(args, "OO:emul", elem_mul);
+}
+
+PyObject * matrix_elem_div(matrix *self, PyObject *args, PyObject *kwrds)
+{
+  return elem_apply(args, "OO:ediv", elem_div);
+}
 
 static PyMethodDef base_functions[] = {
     {"exp", (PyCFunction)matrix_exp, METH_VARARGS|METH_KEYWORDS,

@@ -1,0 +1,49 @@
+name: MOSEK
+# Tests kvxopt.msk with the public MOSEK server, which solves small problems
+# without a license. It can be off at any time, so this is not part of the
+# checks of every pull request. Terms: https://solve.mosek.com/pub/terms.html
+on:
+  schedule:
+    - cron: '17 6 * * 1'
+  workflow_dispatch:
+  pull_request:
+    branches: [ master ]
+    paths:
+      - src/python/msk.py
+      - tests/test_mosek.py
+      - .github/workflows/mosek.yml
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.head_ref || github.run_id }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  mosek:
+    name: Public MOSEK server
+    # Forks have the schedule too
+    if: ${{ github.event_name != 'schedule' || github.repository == 'kvxopt/kvxopt' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - uses: actions/checkout@v4
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+
+      - name: Install
+        run: |
+          sudo apt-get update
+          sudo apt-get install libopenblas-dev libsuitesparse-dev
+          python -m pip install --upgrade pip
+          pip install pytest mosek
+          pip install .
+
+      - name: Test
+        env:
+          KVXOPT_TEST_MOSEK_SERVER: http://solve.mosek.com:30080
+        run: pytest -v tests/test_mosek.py

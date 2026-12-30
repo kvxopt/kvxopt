@@ -26,12 +26,14 @@ to the quadratic programming solver from MOSEK.
 # along with this program.  If not, see <http://www.gnu.org/licenses/>.
 
 import sys
+from kvxopt.misc import _timed
 if sys.version > '3': long = int
 
 __all__ = []
 options = {}
 
 
+@_timed
 def cpl(c, F, G = None, h = None, dims = None, A = None, b = None, 
     kktsolver = None, xnewcopy = None, xdot = None, xaxpy = None,
     xscal = None, ynewcopy = None, ydot = None, yaxpy = None, 
@@ -146,7 +148,8 @@ def cpl(c, F, G = None, h = None, dims = None, A = None, b = None,
         Returns a dictionary with keys 'status', 'x', 'snl', 'sl', 'znl', 
         'zl', 'y', 'primal objective', 'dual objective', 'gap', 
         'relative gap', 'primal infeasibility', 'dual infeasibility',
-        'primal slack', 'dual slack'.
+        'primal slack', 'dual slack', 'iterations', 'solve time'.
+        'solve time' is the time spent in the call, in seconds.
 
         The 'status' field has values 'optimal' or 'unknown'.
         If status is 'optimal', x, snl, sl, y, znl, zl are an approximate 
@@ -512,7 +515,7 @@ def cpl(c, F, G = None, h = None, dims = None, A = None, b = None,
         if not operatorA and b.size[0] != A.size[0]:
             raise TypeError("'b' must have length %d" %A.size[0])
     if b is None and customy:  
-        raise ValueEror("use of non vector type for y requires b")
+        raise ValueError("use of non vector type for y requires b")
 
    
     # kktsolver(x, z, W) returns a routine for solving
@@ -714,7 +717,8 @@ def cpl(c, F, G = None, h = None, dims = None, A = None, b = None,
             pres0 = max(1.0, pres)
             dres0 = max(1.0, dres)
             gap0 = gap
-            theta1 = 1.0 / gap0
+            # The gap is zero if there are no inequalities.
+            theta1 = 1.0 / gap0 if gap0 else 0.0
             theta2 = 1.0 / resx0
             theta3 = 1.0 / resznl0
         phi = theta1 * gap + theta2 * resx + theta3 * resznl
@@ -752,7 +756,7 @@ def cpl(c, F, G = None, h = None, dims = None, A = None, b = None,
                 'relative gap': relgap, 'primal objective': pcost, 
                 'dual objective': dcost,  'primal slack': -ts, 
                 'dual slack': -tz, 'primal infeasibility': pres,
-                'dual infeasibility': dres }
+                'dual infeasibility': dres, 'iterations': iters }
 
 
         # Compute initial scaling W: 
@@ -837,7 +841,7 @@ def cpl(c, F, G = None, h = None, dims = None, A = None, b = None,
                     'primal objective': pcost, 'dual objective': dcost,  
                     'primal infeasibility': pres, 
                     'dual infeasibility': dres, 'primal slack': -ts,
-                    'dual slack': -tz }
+                    'dual slack': -tz, 'iterations': iters }
 
 
         # f4_no_ir(x, y, z, s) solves
@@ -975,7 +979,8 @@ def cpl(c, F, G = None, h = None, dims = None, A = None, b = None,
             #     lmbda o (dz + ds) = -lmbda o lmbda + sigma*mu*e.
             #
 
-            mu = gap / (mnl + dims['l'] + len(dims['q']) + sum(dims['s']))
+            mu = gap / max(1, mnl + dims['l'] + len(dims['q']) + 
+                sum(dims['s']))
 
             # ds = -lmbdasq + sigma * mu * e  
             blas.scal(0.0, ds)
@@ -1023,7 +1028,7 @@ def cpl(c, F, G = None, h = None, dims = None, A = None, b = None,
                         'primal objective': pcost, 'dual objective': dcost,
                         'primal infeasibility': pres, 
                         'dual infeasibility': dres, 'primal slack': -ts,
-                        'dual slack': -tz }
+                        'dual slack': -tz, 'iterations': iters }
 
             # Inner product ds'*dz and unscaled steps are needed in the 
             # line search.
@@ -1165,7 +1170,10 @@ def cpl(c, F, G = None, h = None, dims = None, A = None, b = None,
                         ( 0 <= relaxed_iters < MAX_RELAXED_ITERS or \
                         newphi <= phi + ALPHA * step * dphi ):
                         backtrack = False
-                        sigma = min(newgap/gap, (newgap/gap) ** EXPON)
+                        # The gap can underflow to zero.  Then mu is zero
+                        # and the value of sigma has no effect.
+                        sigma = min(newgap/gap, (newgap/gap) ** EXPON) \
+                            if gap else 0.0
                         eta = 0.0 
                     else:
                         step *= BETA
@@ -1356,6 +1364,7 @@ def cpl(c, F, G = None, h = None, dims = None, A = None, b = None,
 
 
 
+@_timed
 def cp(F, G = None, h = None, dims = None, A = None, b = None,
     kktsolver = None, xnewcopy = None, xdot = None, xaxpy = None,
     xscal = None, ynewcopy = None, ydot = None, yaxpy = None, 
@@ -1468,7 +1477,8 @@ def cp(F, G = None, h = None, dims = None, A = None, b = None,
         cp() returns a dictionary with keys 'status', 'x', 'snl', 'sl',
         'znl', 'zl', 'y', 'primal objective', 'dual objective', 'gap',
         'relative gap', 'primal infeasibility', 'dual infeasibility',
-        'primal slack', 'dual slack'.
+        'primal slack', 'dual slack', 'iterations', 'solve time'.
+        'solve time' is the time spent in the call, in seconds.
 
         The 'status' field has values 'optimal' or 'unknown'.
         If status is 'optimal', x, snl, sl, y, znl, zl  are approximate 
@@ -1724,7 +1734,7 @@ def cp(F, G = None, h = None, dims = None, A = None, b = None,
         if not operatorA and b.size[0] != A.size[0]:
             raise TypeError("'b' must have length %d" %A.size[0])
     if b is None and customy:  
-        raise ValueEror("use of non vector type for y requires b")
+        raise ValueError("use of non vector type for y requires b")
 
 
     if xnewcopy is None: xnewcopy = matrix 
@@ -1873,9 +1883,15 @@ def cp(F, G = None, h = None, dims = None, A = None, b = None,
             kktsolver = 'chol'            
         else:
             kktsolver = 'chol2'            
-    if kktsolver in ('ldl', 'chol', 'chol2', 'qr'):
+    defaultsolvers = ('ldl', 'ldl2', 'chol', 'chol2', 'qr')
+    if type(kktsolver) is str and kktsolver not in defaultsolvers:
+        raise ValueError("'%s' is not a valid value for kktsolver" \
+            %kktsolver)
+    if kktsolver in defaultsolvers:
         if kktsolver == 'ldl':
             factor = misc.kkt_ldl(G, dims, A, mnl, kktreg = KKTREG)
+        elif kktsolver == 'ldl2':
+            factor = misc.kkt_ldl2(G, dims, A, mnl)
         elif kktsolver == 'qr':
             factor = misc.kkt_qr(G, dims, A, mnl)
         elif kktsolver == 'chol':
@@ -1964,6 +1980,7 @@ def cp(F, G = None, h = None, dims = None, A = None, b = None,
     return sol
 
 
+@_timed
 def gp(K, F, g, G=None, h=None, A=None, b=None, kktsolver=None, **kwargs):
 
     """
@@ -1995,13 +2012,23 @@ def gp(K, F, g, G=None, h=None, A=None, b=None, kktsolver=None, **kwargs):
         The default values for G, h, A and b are empty matrices with 
         zero rows.
 
+        kktsolver is the name of a KKT solver: 'ldl', 'ldl2', 'chol' or
+        'chol2'.  With the default value None, gp() uses 'chol2' and, if the
+        KKT matrix is singular, makes a second attempt with 'ldl' and the
+        regularization options['kktreg'] (1e-9 if it is not specified).  The
+        KKT matrix is singular if, for example, F has linearly dependent
+        columns.  The second attempt factors a dense matrix of order
+        n + p + m + len(K) - 1.  It is not made if kktsolver is specified or
+        if options['kktreg'] is 0.
+
 
     Output arguments.
 
         Returns a dictionary with keys 'status', 'x', 'snl', 'sl',
         'znl', 'zl', 'y', 'primal objective', 'dual objective', 'gap',
         'relative gap', 'primal infeasibility', 'dual infeasibility',
-        'primal slack', 'dual slack'.
+        'primal slack', 'dual slack', 'iterations', 'solve time'.
+        'solve time' is the time spent in the call, in seconds.
 
         The 'status' field has values 'optimal' or 'unknown'.
         If status is 'optimal', x, snl, sl, y, znl, zl  are approximate 
@@ -2044,7 +2071,9 @@ def gp(K, F, g, G=None, h=None, A=None, b=None, kktsolver=None, **kwargs):
        options['refinement'] nonnegative integer (default: 1)
        options['abstol'] scalar (default: 1e-7)
        options['reltol'] scalar (default: 1e-6)
-       options['feastol'] scalar (default: 1e-7).
+       options['feastol'] scalar (default: 1e-7)
+       options['kktreg'] nonnegative scalar (default: 1e-9 in the second
+           attempt described above, no regularization otherwise).
     """
 
     options = kwargs.get('options',globals()['options'])
@@ -2152,4 +2181,36 @@ def gp(K, F, g, G=None, h=None, A=None, b=None, kktsolver=None, **kwargs):
         if z is None: return f, Df
         else: return f, Df, H
 
-    return cp(Fgp, G, h, dims, A, b, kktsolver = kktsolver, options = options)
+    # The default KKT solver needs Rank([H(x); A; Df(x); G]) = n, which fails
+    # if, for example, the GP does not depend on some combination of the
+    # variables.  In that case we make a second attempt with a regularized
+    # LDL factorization.  The iterative refinement corrects the effect of the
+    # regularization.
+    KKTREG = options.get('kktreg', None)
+    if KKTREG is None: KKTREG = 1e-9
+    if kktsolver is not None or not KKTREG:
+        return cp(Fgp, G, h, dims, A, b, kktsolver = kktsolver,
+            options = options)
+
+    sol, error = None, None
+    try:
+        sol = cp(Fgp, G, h, dims, A, b, options = options)
+    except ValueError as e:
+        if not str(e).startswith("Rank(A) < p"): raise
+        error = e
+    if sol is not None and (sol['status'] == 'optimal' or
+        sol['iterations'] == options.get('maxiters', 100)):
+        return sol
+
+    if options.get('show_progress', True):
+        print("Singular KKT matrix.  Trying again with kktsolver = 'ldl' "\
+            "and kktreg = %g." %KKTREG)
+    try:
+        sol2 = cp(Fgp, G, h, dims, A, b, kktsolver = 'ldl',
+            options = dict(options, kktreg = KKTREG))
+    except (ValueError, ArithmeticError, MemoryError):
+        sol2 = None
+    if sol2 is not None and sol2['status'] == 'optimal':
+        return sol2
+    if error is not None: raise error
+    return sol

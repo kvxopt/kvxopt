@@ -3,9 +3,10 @@ version: 2.1
 # Builds the macOS wheels. GitHub Actions builds everything else and publishes:
 # .github/workflows/build_wheels_macos.yml waits for this job and downloads its wheels.
 #
-# The project trigger in CircleCI starts it for pull requests, master and tags. The
-# Free plan includes 30,000 macOS credits a month, and m4pro.medium costs 200 a
-# minute: 150 minutes, or some 15 builds. Pull requests from forks are not built.
+# The project trigger in CircleCI starts it for pull requests, master and tags, and
+# .ci/scripts/select_wheels.sh chooses the wheels. The Free plan includes 30,000 macOS
+# credits a month, and m4pro.medium costs 200 a minute: 150 minutes. Pull requests from
+# forks are not built.
 
 jobs:
   macos_arm64:
@@ -22,6 +23,24 @@ jobs:
           command: |
             git clone https://github.com/kvxopt/kvxopt.git .
             git checkout --force "$CIRCLE_SHA1"
+      - run:
+          name: Select the wheels
+          command: |
+            if [ -n "${CIRCLE_TAG:-}" ]; then
+              base=tag
+            else
+              # A pull request starts at its merge base, and a commit of master at its parent
+              base=$(git merge-base origin/master HEAD)
+              if [ "$base" = "$(git rev-parse HEAD)" ]; then
+                base=HEAD^1
+              fi
+            fi
+            selection=$(bash .ci/scripts/select_wheels.sh "$base")
+            echo "$selection"
+            if [ "$(echo "$selection" | sed -n 's/^scope=//p')" = none ]; then
+              circleci-agent step halt
+            fi
+            echo "export CIBW_BUILD='$(echo "$selection" | sed -n 's/^build=//p')'" >> "$BASH_ENV"
       - restore_cache:
           name: Restore the bundled libraries
           keys:

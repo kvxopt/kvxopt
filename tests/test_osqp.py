@@ -161,6 +161,83 @@ class TestOSQP(unittest.TestCase):
         self.assertIsNotNone(sol['x'])
         self.assertEqual(len(sol['x']), 2)
 
+    def test_qp_lower_triangle(self):
+        """Only the lower triangular part of P is referenced by solvers.qp"""
+        from kvxopt import solvers, matrix, sparse
+
+        full = matrix([[2., 1.], [1., 2.]])
+        lower = matrix([[2., 1.], [0., 2.]])
+        q = matrix([-3., 1.])
+        G = matrix([[1., -1., 0., 0.], [0., 0., 1., -1.]])
+        h = matrix(5., (4, 1))
+        for P in (full, lower, sparse(full), sparse(lower)):
+            sol = solvers.qp(P, q, G, h, solver='osqp',
+                             options={'osqp': self.opts})
+            self.assertEqual(sol['status'], 'optimal')
+            self.assertAlmostEqual(sol['x'][0], 7. / 3., 3)
+            self.assertAlmostEqual(sol['x'][1], -5. / 3., 3)
+            self.assertAlmostEqual(sol['primal objective'], -13. / 3., 3)
+
+    def test_primal_infeasible(self):
+        from kvxopt import solvers, matrix, sparse
+        # x <= 0, x >= 1 and  x1 + x2 = 3, x <= 1
+        problems = [
+            (matrix(1.0), matrix(1.0), matrix([1., -1.]), matrix([0., -1.]),
+             None, None),
+            (matrix([1., 0., 0., 1.], (2, 2)), matrix([1., -2.]),
+             matrix([1., 0., 0., 1.], (2, 2)), matrix([1., 1.]),
+             matrix(1.0, (1, 2)), matrix(3.0))]
+        options = {'osqp': self.opts}
+        for P, q, G, h, A, b in problems:
+            for G in (G, sparse(G)):
+                for sol in (solvers.qp(P, q, G, h, A, b, solver='osqp',
+                                       options=options),
+                            solvers.lp(q, G, h, A, b, solver='osqp',
+                                       options=options)):
+                    self.assertEqual(sol['status'], 'primal infeasible')
+                    self.assertIsNone(sol['x'])
+                    self.assertIsNone(sol['s'])
+                    self.assertIsNone(sol['primal objective'])
+                    self.assertEqual(sol['dual objective'], 1.0)
+                    # G'*z + A'*y = 0,  h'*z + b'*y = -1,  z >= 0
+                    y, z = sol['y'], sol['z']
+                    r, t = G.T*z, (h.T*z)[0]
+                    if A is not None: r, t = r + A.T*y, t + (b.T*y)[0]
+                    self.assertLess(max(abs(r)), 1e-3)
+                    self.assertAlmostEqual(t, -1.0, 6)
+                    self.assertGreaterEqual(min(z), 0.0)
+                    self.assertAlmostEqual(sol['dual slack'], min(z))
+                    self.assertLess(sol['residual as primal infeasibility '
+                                        'certificate'], 1e-3)
+                    self.assertIsNone(sol['residual as dual infeasibility '
+                                          'certificate'])
+
+    def test_dual_infeasible(self):
+        from kvxopt import solvers, matrix, sparse
+        # minimize 2*x1 (+ x2^2/2)  subject to  x1 <= 0 (, x2 = 1)
+        q, G, h = matrix([2., 0.]), matrix([[1.], [0.]]), matrix(0.0)
+        P = matrix([0., 0., 0., 1.], (2, 2))
+        options = {'osqp': self.opts}
+        for A, b in ((None, None), (matrix([[0.], [1.]]), matrix(1.0))):
+            for sol in (solvers.qp(P, q, G, h, A, b, solver='osqp',
+                                   options=options),
+                        solvers.lp(q, G, h, A, b, solver='osqp',
+                                   options=options)):
+                self.assertEqual(sol['status'], 'dual infeasible')
+                self.assertIsNone(sol['y'])
+                self.assertIsNone(sol['z'])
+                self.assertEqual(sol['primal objective'], -1.0)
+                self.assertIsNone(sol['dual objective'])
+                # P*x = 0,  q'*x = -1,  G*x + s = 0,  A*x = 0,  s >= 0
+                x = sol['x']
+                self.assertAlmostEqualLists(list(x), [-0.5, 0.0], 4)
+                self.assertAlmostEqual((q.T*x)[0], -1.0)
+                self.assertAlmostEqual(sol['s'][0], 0.5, 4)
+                self.assertAlmostEqual(sol['primal slack'], sol['s'][0])
+                self.assertLess(sol['residual as dual infeasibility '
+                                    'certificate'], 1e-3)
+                self.assertIsNone(sol['residual as primal infeasibility '
+                                      'certificate'])
 
 
 if __name__ == '__main__':

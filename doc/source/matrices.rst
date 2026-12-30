@@ -29,8 +29,9 @@ type (integer, double, or complex) of the matrix.
    matrices, respectively.  
 
    ``x``  can be a number, a sequence of numbers, a dense or sparse 
-   matrix, a one- or two-dimensional NumPy array, or a list of lists of 
-   matrices and numbers.  
+   matrix, a one- or two-dimensional NumPy array, a SciPy sparse matrix, 
+   or a list of lists of matrices and numbers.  NumPy scalars are accepted 
+   wherever a number is.
 
    * If ``x`` is a number (Python integer, float, or complex number), 
      a matrix is created with the dimensions specified by ``size`` and 
@@ -112,6 +113,10 @@ type (integer, double, or complex) of the matrix.
      >>> print(matrix(x))               
      [ 1.00e+00  2.00e+00  3.00e+00]
      [ 4.00e+00  5.00e+00  6.00e+00]
+
+     Arrays of booleans and of integers of any size give a matrix of type 
+     :const:`'i'`, arrays of half, single, or double precision a matrix of 
+     type :const:`'d'`, and complex arrays a matrix of type :const:`'z'`.  
      
    * If ``x`` is a list of lists of dense or sparse matrices 
      and numbers (Python integer, float, or complex), 
@@ -203,7 +208,7 @@ constructs a sparse matrix from a triplet description.
 .. function:: kvxopt.spmatrix(x, I, J[, size[, tc]])
 
     ``I`` and ``J`` are sequences of integers (lists, tuples, 
-    :mod:`array` arrays, ...) or integer matrices 
+    :mod:`array` arrays, NumPy integer arrays, ...) or integer matrices 
     (:class:`matrix <kvxopt.matrix>` objects with typecode :const:`'i'`),  
     containing the row and column indices of the nonzero entries.  
     The lengths of ``I`` and ``J`` must be  equal.  If they are matrices, 
@@ -281,7 +286,9 @@ from a block-matrix description.
   
     ``x`` can be a :class:`matrix`, :class:`spmatrix`, or a list of lists 
     of matrices (:class:`matrix` or :class:`spmatrix` objects) and 
-    numbers (Python integer, float, or complex). 
+    numbers (Python integer, float, or complex).  A SciPy sparse matrix or
+    two-dimensional sparse array, in any format, can be used in the place of 
+    a :class:`spmatrix`.
     
     * If ``x`` is a :class:`matrix` or :class:`spmatrix` object, then a 
       sparse matrix of the same size and the same numerical value is 
@@ -380,7 +387,7 @@ number.
 +------------------------------------+-------------------------+
 | Subtraction                        | ``A - B, A - c, c - A`` |
 +------------------------------------+-------------------------+ 
-| Matrix multiplication              | ``A * B``               |
+| Matrix multiplication              | ``A * B, A @ B``        |
 +------------------------------------+-------------------------+
 | Scalar multiplication and division | ``c * A, A * c, A / c`` |
 +------------------------------------+-------------------------+    
@@ -421,6 +428,14 @@ because the dimensions of ``A`` are incompatible, then the product is
 interpreted as the scalar multiplication with ``c[0]``.
 The division ``A/c`` and remainder ``A%c`` with ``c`` a 
 1 by 1 matrix are always interpreted as ``A/c[0]``, resp., ``A%c[0]``.
+
+The product ``A @ B`` is always a matrix-matrix product.  It is equal to 
+``A * B``, except that a 1 by 1 matrix is not interpreted as a scalar: the 
+number of columns of ``A`` must be equal to the number of rows of ``B``.  
+Numbers are not allowed as operands of ``@``.  If ``A`` is a dense matrix 
+and ``B`` is a NumPy array, or vice versa, then ``A @ B`` is computed by 
+NumPy and is a NumPy array.  To multiply a sparse matrix with an array 
+``B``, use ``A @ matrix(B)``.
 
 The following in-place operations are also defined, but only if they do 
 not change the type (sparse or dense, integer, real, or complex) of the 
@@ -525,6 +540,9 @@ Four different types of one-argument indexing are implemented.
    (possibly 0 by 1, or 1 by 1).  For example, ``A[::2]`` is the column
    matrix defined by taking every other element of ``A``, stored in 
    column-major order.  ``A[0:0]`` is a matrix with size (0,1).
+
+A NumPy integer can be used as an integer, and a NumPy integer array as an 
+integer matrix.  Boolean arrays are not accepted as an index.
 
 Thus, single-argument indexing returns a scalar (if the index is an 
 integer), or a matrix with one column.  This is consistent with the 

@@ -43,6 +43,10 @@ typedef union {
 #define MAX(X,Y) ((X) > (Y) ? (X) : (Y))
 #define MIN(X,Y) ((X) < (Y) ? (X) : (Y))
 
+/* Absolute value of a BLAS increment.  -INT_MIN is not an int, but an increment
+ * that large passes the length checks only for vectors with one element. */
+#define ABS_INC(inc) ((inc) >= 0 ? (inc) : -MAX(inc, -INT_MAX))
+
 #define PY_ERR(E,str) { PyErr_SetString(E, str); return NULL; }
 #define PY_ERR_INT(E,str) { PyErr_SetString(E, str); return -1; }
 #define PY_ERR_TYPE(str) PY_ERR(PyExc_TypeError, str)
@@ -60,6 +64,14 @@ typedef union {
 #define X_NROWS(O) (Matrix_Check(O) ? MAT_NROWS(O) : SP_NROWS(O))
 #define X_NCOLS(O) (Matrix_Check(O) ? MAT_NCOLS(O) : SP_NCOLS(O))
 #define X_Matrix_Check(O) (Matrix_Check(O) || SpMatrix_Check(O))
+
+/* returned by buffer_id for Boolean elements */
+#define BUFFER_BOOL 3
+
+/* SciPy is optional, so its sparse matrices are recognized by this method */
+#define IS_SCIPY_SPARSE(O) \
+    (!PY_NUMBER(O) && !X_Matrix_Check(O) && !PyList_Check(O) && \
+        PyObject_HasAttrString(O, "tocoo"))
 
 #define TypeCheck_Capsule(O,str,errstr) { \
     if (!PyCapsule_CheckExact(O)) PY_ERR(PyExc_TypeError, errstr); \

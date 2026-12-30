@@ -503,7 +503,8 @@ Quadratic Cone Programs
     information about the accuracy of the solution.  The most important 
     fields have keys :const:`'status'`, :const:`'x'`, :const:`'s'`, 
     :const:`'y'`, :const:`'z'`.  The :const:`'status'` field  is a string 
-    with possible values :const:`'optimal'` and :const:`'unknown'`.  
+    with possible values :const:`'optimal'`, :const:`'primal infeasible'`,
+    :const:`'dual infeasible'`, and :const:`'unknown'`.
 
     :const:`'optimal'` 
         In this case the :const:`'x'`, :const:`'s'`, :const:`'y'`, and 
@@ -517,6 +518,30 @@ Quadratic Cone Programs
             s \succeq 0, \qquad z \succeq 0, \qquad s^T z  = 0.
   
 
+    :const:`'primal infeasible'`
+        The algorithm stopped without a solution, and the :const:`'y'` and
+        :const:`'z'` entries provide an approximate certificate of
+        infeasibility, i.e., vectors that approximately satisfy
+
+        .. math::
+
+            G^T z + A^T y = 0, \qquad h^T z + b^T y = -1, \qquad
+            z \succeq 0.
+
+        The :const:`'x'` and :const:`'s'` entries are :const:`None`.
+
+    :const:`'dual infeasible'`
+        The algorithm stopped without a solution, and the :const:`'x'` and
+        :const:`'s'` entries provide an approximate certificate of dual
+        infeasibility, i.e., vectors that approximately satisfy
+
+        .. math::
+
+            Px = 0, \qquad Gx + s = 0, \qquad Ax = 0, \qquad q^T x = -1,
+            \qquad s \succeq 0.
+
+        The :const:`'y'` and :const:`'z'` entries are :const:`None`.
+
     :const:`'unknown'` 
         This indicates that the algorithm terminated early due to numerical
         difficulties or because the maximum number of iterations was 
@@ -524,8 +549,9 @@ Quadratic Cone Programs
         :const:`'z'` entries contain the iterates when the algorithm 
         terminated.
 
-    The other entries in the output dictionary summarize the accuracy
-    with which the optimality conditions are satisfied.  The fields 
+    If the status is :const:`'optimal'` or :const:`'unknown'`, the other
+    entries in the output dictionary summarize the accuracy with which the
+    optimality conditions are satisfied.  The fields 
     :const:`'primal objective'`, :const:`'dual objective'`, and
     :const:`'gap'` give the primal objective :math:`c^Tx`, the dual 
     objective calculated as 
@@ -2170,11 +2196,8 @@ following parameters are the most useful.
     :func:`ilp <kvxopt.glpk.ilp>` always uses the presolver, and gives a
     warning if this parameter is :const:`'GLP_OFF'`.
 
-.. warning::
-
-    The range of the values is not checked.  GLPK terminates the Python
-    process when a parameter is out of range, for example when ``'tm_lim'`` is
-    negative.
+A :exc:`ValueError` is raised if a limit or ``'mip_gap'`` is negative, or if a
+tolerance is not between 0 and 1.
 
 
 .. _s-parameters:
@@ -2238,6 +2261,9 @@ so :math:`\mathbf{rank}(A) < p`.  Without :const:`'kktreg'`,
 >>> print(sol['x'])
 [ 5.00e-01]
 [ 5.00e-01]
+
+The output dictionaries of all the functions in this chapter have an entry
+:const:`'solve time'`, the time spent in the call, in seconds.
 
 For example the command
 
@@ -2343,6 +2369,27 @@ Here
 
     L(x,y,z) = \frac{1}{2}x^TPx + q^Tx  + z^T (Gx-h) + y^T(Ax-b).
 
+If :func:`coneqp` stops without satisfying these conditions, because of
+numerical difficulties or because the maximum number of iterations was
+reached, it returns with status :const:`'primal infeasible'` if its iterates
+provide vectors that satisfy
+
+.. math::
+
+    z \succeq 0, \qquad
+    \|G^Tz + A^Ty\|_2 \leq \epsilon_\mathrm{feas}, \qquad
+    h^Tz + b^Ty = -1,
+
+with status :const:`'dual infeasible'` if they provide vectors that satisfy
+
+.. math::
+
+    s \succeq 0, \qquad
+    \max\{ \|Px\|_2, \|Gx+s\|_2, \|Ax\|_2 \} \leq
+        \epsilon_\mathrm{feas}, \qquad q^Tx = -1,
+
+and with status :const:`'unknown'` otherwise.
+
 The function :func:`qp <kvxopt.solvers.qp>` calls 
 :func:`coneqp` and hence uses the same 
 stopping criteria.
@@ -2365,13 +2412,17 @@ The MOSEK interior-point algorithm parameters are set to their default
 values.  They can be modified by adding an entry 
 :attr:`solvers.options['mosek']`.  This entry is a dictionary with 
 MOSEK parameter/value pairs, with the parameter names imported from
-:mod:`mosek`.  For details see Section 15 of the MOSEK Python API Manual.
+:mod:`mosek` or given as strings.  For details see Section 15 of the MOSEK Python API Manual.
 
 For example, the commands
 
 >>> from kvxopt import solvers 
 >>> import mosek
 >>> solvers.options['mosek'] = {mosek.iparam.log: 0}
+
+or, without importing :mod:`mosek`,
+
+>>> solvers.options['mosek'] = {'MSK_IPAR_LOG': 0}
 
 turn off the screen output during calls of 
 :func:`lp` or :func:`socp` with
