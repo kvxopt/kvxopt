@@ -1,4 +1,4 @@
-import unittest, os
+import unittest, os, tempfile
 from kvxopt import matrix, normal, setseed
 from kvxopt.modeling import op, variable, dot, max, sum
 
@@ -61,6 +61,176 @@ class TestModeling(unittest.TestCase):
         lp.fromfile(os.path.join(os.path.dirname(__file__),"boeing2.mps"))
         lp.solve()
         self.assertTrue(lp.status == 'optimal')
+
+
+# The example of CVXOPT issue 103.
+TESTPROB = """NAME TESTPROB
+ROWS
+ N COST
+ L LIM1
+ G LIM2
+ E MYEQN
+COLUMNS
+ XONE COST 1 LIM1 1
+ XONE LIM2 1
+ YTWO COST 4 LIM1 1
+ YTWO MYEQN -1
+ ZTHREE COST 9 LIM2 1
+ ZTHREE MYEQN 1
+RHS
+ RHS1 LIM1 5 LIM2 10
+ RHS1 MYEQN 7
+BOUNDS
+ UP BND1 XONE 4
+ LO BND1 YTWO -1
+ UP BND1 YTWO 1
+ENDATA
+"""
+
+class TestMPS(unittest.TestCase):
+
+    def read(self, text, **kwargs):
+        fd, name = tempfile.mkstemp(suffix='.mps')
+        try:
+            with os.fdopen(fd, 'w') as f: f.write(text)
+            lp = op()
+            lp.fromfile(name, **kwargs)
+        finally:
+            os.remove(name)
+        return lp
+
+    def solve(self, lp):
+        lp.solve(options={'show_progress': False})
+        self.assertEqual(lp.status, 'optimal')
+        return lp.objective.value()[0], \
+            dict((v.name, v.value[0]) for v in lp.variables())
+
+    def check_testprob(self, lp):
+        cost, x = self.solve(lp)
+        self.assertAlmostEqual(cost, 54.0, places=4)
+        self.assertAlmostEqual(x['XONE'], 4.0, places=4)
+        self.assertAlmostEqual(x['YTWO'], -1.0, places=4)
+        self.assertAlmostEqual(x['ZTHREE'], 6.0, places=4)
+
+    def test_free(self):
+        for kwargs in ({}, {'format': 'free'}):
+            lp = self.read(TESTPROB, **kwargs)
+            self.assertEqual(lp.name, 'TESTPROB')
+            self.check_testprob(lp)
+        # tabs, and no labels for the RHS and BOUNDS vectors
+        text = TESTPROB.replace(' RHS1', '').replace(' BND1', '')
+        text = text.replace(' RHS1 LIM1', ' LIM1')
+        text = '\n'.join('\t' + '\t'.join(l.split()) if l[:1] == ' ' else l
+            for l in text.replace('\nLIM1', '\n LIM1').split('\n'))
+        self.check_testprob(self.read(text.replace('\nMYEQN', '\n MYEQN')))
+
+    def test_free_long_names(self):
+        # names as in CVXOPT issue 208
+        text = TESTPROB
+        for old, new in (('LIM1', '1,Mo_1,C'), ('LIM2', '1,Mo_1,C_long'),
+            ('MYEQN', '1,Mo_1,C_longer')):
+            text = text.replace(old, new)
+        lp = self.read(text)
+        self.assertEqual(sorted(c.name for c in lp.constraints() if c.name),
+            ['1,Mo_1,C', '1,Mo_1,C_long', '1,Mo_1,C_longer'])
+        self.check_testprob(lp)
+
+    def test_free_bounds(self):
+        head = "NAME\nROWS\n N obj\n G c\nCOLUMNS\n x obj 1 c 1\n" \
+            " y obj 1 c 1\nRHS\n c -7\nBOUNDS\n"
+        def types(lines):
+            lp = self.read(head + lines + "ENDATA\n")
+            return len(lp.inequalities()), len(lp.equalities())
+        # c and the bounds of x and y
+        self.assertEqual(types(""), (3,0))
+        for line in (" FR x", " FR B x", " FR x 0", " FR B x 0", " MI x", 
+            " LO x -inf"):
+            self.assertEqual(types(line + "\n"), (2,0))
+        for line in (" UP x 2", " UP B x 2"):
+            self.assertEqual(types(line + "\n"), (4,0))
+        for line in (" UP x inf", " PL x", " PL B x", " UP A x inf\n UP B x 1"):
+            self.assertEqual(types(line + "\n"), (3,0))
+        self.assertEqual(types(" FX x 2\n"), (2,1))
+        for line in (" BV x", " BV B x", " UP B z 1", " UP x", " LO x inf",
+            " UP x nan", " FX x inf"):
+            with self.assertRaises(ValueError):
+                types(line + "\n")
+
+    def test_fixed_names_with_spaces(self):
+        row = " %-2s %-8s\n"
+        col = "    %-8s  %-8s  %12s   %-8s  %12s\n"
+        text = "NAME          MY PROB\nROWS\n" + row %('N','THE COST') + \
+            row %('G','ROW 1') + "COLUMNS\n" + \
+            col %('X 1','THE COST','1.0','ROW 1','1.0') + \
+            col %('X 2','THE COST','2.0','ROW 1','1.0') + "RHS\n" + \
+            col %('MY RHS','ROW 1','3.0','','') + "BOUNDS\n" + \
+            " UP MY BND    X 1                2.0\nENDATA\n"
+        for kwargs in ({}, {'format': 'fixed'}):
+            lp = self.read(text, **kwargs)
+            self.assertEqual(lp.name, 'MY PROB')
+            cost, x = self.solve(lp)
+            self.assertAlmostEqual(cost, 4.0, places=4)
+            self.assertAlmostEqual(x['X 1'], 2.0, places=4)
+            self.assertAlmostEqual(x['X 2'], 1.0, places=4)
+        # text between the fields, which only the fixed format ignores
+        self.solve(self.read(text.replace('ROW 1               3.0', 
+            'ROW 1   ##          3.0')))
+        with self.assertRaises(ValueError):
+            self.read(text, format='free')
+
+    def test_same_problem(self):
+        # boeing2.mps, rewritten in free format
+        name = os.path.join(os.path.dirname(__file__), "boeing2.mps")
+        with open(name) as f: text = f.read()
+        free = '\n'.join(' ' + ' '.join(l.split()) if l[:1] == ' ' else l
+            for l in text.split('\n'))
+        self.assertNotEqual(free, text)
+        lps = [self.read(text), self.read(text, format='fixed'), 
+            self.read(free), self.read(free, format='free')]
+        costs = [self.solve(lp)[0] for lp in lps]
+        for lp, cost in zip(lps, costs):
+            self.assertEqual(repr(lp), repr(lps[0]))
+            self.assertAlmostEqual(cost / -315.01872802, 1.0, places=5)
+
+    def test_other_objectives(self):
+        # rows of type 'N' after the first one are ignored
+        text = TESTPROB.replace(' N COST\n', ' N COST\n N OTHER\n')
+        text = text.replace(' XONE LIM2 1\n', ' XONE LIM2 1 OTHER 5\n')
+        self.check_testprob(self.read(text))
+
+    def test_errors(self):
+        for old, new, error in (
+            ('ROWS', 'OBJSENSE\n MAX\nROWS', ValueError),
+            ('ROWS', 'OBJSENSE MAX\nROWS', ValueError),
+            ('RHS\n', "RHS\n RHS1 LIM9 1\n", KeyError),
+            ('BOUNDS', 'QUADOBJ\n XONE XONE 1\nBOUNDS', SyntaxError),
+            (' XONE LIM2 1\n', " M 'MARKER' 'INTORG'\n XONE LIM2 1\n", 
+                ValueError),
+            (' XONE LIM2 1\n', ' XONE LIM2\n', ValueError),
+            ('ENDATA\n', '', SyntaxError)):
+            self.assertIn(old, TESTPROB)
+            for kwargs in ({}, {'format': 'free'}):
+                with self.assertRaises((error, KeyError) if not kwargs else 
+                    error):
+                    self.read(TESTPROB.replace(old, new), **kwargs)
+        self.check_testprob(self.read(TESTPROB.replace('ROWS', 
+            'OBJSENSE\n MIN\nROWS')))
+        with self.assertRaises(ValueError):
+            self.read(TESTPROB, format='other')
+
+    def test_error_keeps_problem(self):
+        x = variable()
+        lp = op(x, [x >= 1], 'before')
+        fd, name = tempfile.mkstemp(suffix='.mps')
+        try:
+            with os.fdopen(fd, 'w') as f: 
+                f.write(TESTPROB.replace('ENDATA\n', ''))
+            with self.assertRaises((SyntaxError, KeyError)): 
+                lp.fromfile(name)
+        finally:
+            os.remove(name)
+        self.assertEqual(lp.name, 'before')
+        self.assertAlmostEqual(self.solve(lp)[0], 1.0, places=4)
 
 
 if __name__ == '__main__':

@@ -2547,8 +2547,8 @@ def coneqp(P, q, G = None, h = None, dims = None, A = None, b = None,
         gap = blas.dot(lmbda, lmbda)
 
 
-def lp(c, G, h, A = None, b = None, kktsolver = None, solver = None, primalstart = None,
-    dualstart = None, **kwargs):
+def lp(c, G = None, h = None, A = None, b = None, kktsolver = None, solver = None,
+    primalstart = None, dualstart = None, lb = None, ub = None, **kwargs):
     """
 
     Solves a pair of primal and dual LPs
@@ -2567,8 +2567,11 @@ def lp(c, G, h, A = None, b = None, kktsolver = None, solver = None, primalstart
 
         c is n x 1, G is m x n, h is m x 1, A is p x n, b is p x 1.  G and
         A must be dense or sparse 'd' matrices.  c, h and b are dense 'd'
-        matrices with one column.  The default values for A and b are
-        empty matrices with zero rows.
+        matrices with one column.  The default values for G, h, A and b
+        are empty matrices with zero rows.
+
+        lb and ub are optional lower and upper bounds on x; see 'Bounds'
+        below.
 
         solver is None, 'glpk' or 'mosek'.  The default solver (None)
         uses the cvxopt conelp() function.  The 'glpk' solver is the
@@ -2587,7 +2590,41 @@ def lp(c, G, h, A = None, b = None, kktsolver = None, solver = None, primalstart
         positive dense 'd' matrix of length m.
 
         When solver is None, we require n >= 1, Rank(A) = p and
-        Rank([G; A]) = n
+        Rank([G; A]) = n.  If there are bounds, the rows of the identity
+        matrix that correspond to the bounded variables count as rows
+        of G.
+
+
+    Bounds.
+
+        If lb or ub is specified, the constraints lb <= x <= ub are added
+        to the primal problem, and the dual problem becomes
+
+            maximize    -h'*z - b'*y + lb'*zlb - ub'*zub
+            subject to  G'*z + A'*y + c - zlb + zub = 0
+                        z >= 0, zlb >= 0, zub >= 0.
+
+        lb and ub are None (no bounds), a number (the same bound for all
+        the variables), or a dense 'd' matrix of size (n,1).  They
+        must be passed by keyword.  An entry -inf in lb or inf in ub means
+        that the variable has no bound.
+
+        The dictionary that is returned has four additional entries, of
+        size (n,1): the slacks 'slb' = x - lb and 'sub' = ub - x, and the
+        multipliers 'zlb' and 'zub'.  Where there is no bound, the slack
+        is inf and the multiplier is zero.  They are None when 's' or 'z',
+        respectively, is None.  With status 'dual infeasible', 'slb' is x
+        and 'sub' is -x for the variables with a bound.  's' and 'z' refer
+        only to G*x <= h, and the other fields (objectives, gap,
+        residuals, and smallest slacks) take the bounds into account.
+
+        With bounds, primalstart must also have the keys 'slb' and 'sub',
+        and dualstart the keys 'zlb' and 'zub'.  Entries of variables
+        without a bound are ignored.
+
+        All solvers receive the bounds as additional rows of G and h,
+        first the finite lower bounds, and then the finite upper bounds.
+        A user-provided kktsolver must take these rows into account.
 
 
     Output arguments.
@@ -2788,6 +2825,8 @@ def lp(c, G, h, A = None, b = None, kktsolver = None, solver = None, primalstart
     n = c.size[0]
     if n < 1: raise ValueError("number of variables must be at least 1")
 
+    if G is None and h is None:
+        G, h = spmatrix([], [], [], (0,n), 'd'), matrix(0.0, (0,1))
     if not isinstance(G, (matrix,spmatrix)) or G.typecode != 'd' or G.size[1] != n:
         raise TypeError("'G' must be a dense or sparse 'd' matrix "\
             "with %d columns" %n)
@@ -2803,6 +2842,10 @@ def lp(c, G, h, A = None, b = None, kktsolver = None, solver = None, primalstart
     if b is None: b = matrix(0.0, (0,1))
     if not isinstance(b,matrix) or b.typecode != 'd' or b.size != (p,1):
         raise TypeError("'b' must be a dense matrix of size (%d,1)" %p)
+
+    if lb is not None or ub is not None:
+        return _lp_bounds(c, G, h, A, b, lb, ub, kktsolver, solver,
+            primalstart, dualstart, options)
 
     if solver in ('glpk', 'osqp', 'gurobi'):
         if solver == 'glpk':
@@ -3039,6 +3082,75 @@ def lp(c, G, h, A = None, b = None, kktsolver = None, solver = None, primalstart
 
     return conelp(c, G, h, {'l': m, 'q': [], 's': []}, A,  b, primalstart,
         dualstart, kktsolver = kktsolver, options = options)
+
+
+def _lp_bounds(c, G, h, A, b, lb, ub, kktsolver, solver, primalstart,
+    dualstart, options):
+    """
+    Solves an LP with bounds lb <= x <= ub, for lp().  The finite bounds
+    are added to G*x <= h as the rows -x <= -lb and x <= ub.
+    """
+    from kvxopt import sparse
+    from kvxopt.base import matrix, spmatrix
+
+    inf = float('inf')
+    m, n = G.size
+
+    def bound(v, name, default):
+        # default is the value that means 'no bound'
+        if v is None:
+            return matrix(default, (n,1))
+        if isinstance(v, (int,long,float)) and not isinstance(v, bool):
+            v = matrix(float(v), (n,1))
+        if not isinstance(v, matrix) or v.typecode != 'd' or v.size != (n,1):
+            raise TypeError("'%s' must be a number or a dense 'd' matrix "\
+                "of size (%d,1)" %(name, n))
+        if [ a for a in v if a != a or a == -default ]:
+            raise ValueError("'%s' has an entry that is nan or %s"
+                %(name, -default))
+        return v
+
+    lb, ub = bound(lb, 'lb', -inf), bound(ub, 'ub', inf)
+    il = [ i for i in range(n) if lb[i] != -inf ]
+    iu = [ i for i in range(n) if ub[i] != inf ]
+    ml, mu = len(il), len(iu)
+
+    def stack(v, vl, vu):
+        # [v; vl[il]; vu[iu]]
+        return matrix(list(v) + [ vl[i] for i in il ] +
+            [ vu[i] for i in iu ], (m+ml+mu, 1), 'd')
+
+    def unstack(v, default):
+        # inverse of stack()
+        vl, vu = matrix(default, (n,1)), matrix(default, (n,1))
+        for k in range(ml): vl[il[k]] = v[m+k]
+        for k in range(mu): vu[iu[k]] = v[m+ml+k]
+        return v[:m], vl, vu
+
+    if ml + mu:
+        B = spmatrix(ml*[-1.0] + mu*[1.0], range(ml+mu), il+iu, (ml+mu,n))
+        if isinstance(G, matrix):
+            G = matrix([G, matrix(B)])
+        else:
+            G = sparse([G, B])
+    h = stack(h, -lb, ub)
+
+    if solver is None and primalstart:
+        primalstart = dict(primalstart, s = stack(primalstart['s'],
+            primalstart['slb'], primalstart['sub']))
+    if solver is None and dualstart:
+        dualstart = dict(dualstart, z = stack(dualstart['z'],
+            dualstart['zlb'], dualstart['zub']))
+
+    sol = lp(c, G, h, A, b, kktsolver = kktsolver, solver = solver,
+        primalstart = primalstart, dualstart = dualstart, options = options)
+
+    sol['slb'] = sol['sub'] = sol['zlb'] = sol['zub'] = None
+    if sol['s'] is not None:
+        sol['s'], sol['slb'], sol['sub'] = unstack(sol['s'], inf)
+    if sol['z'] is not None:
+        sol['z'], sol['zlb'], sol['zub'] = unstack(sol['z'], 0.0)
+    return sol
 
 
 def socp(c, Gl = None, hl = None, Gq = None, hq = None, A = None, b = None,

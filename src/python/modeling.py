@@ -2757,277 +2757,111 @@ class op(object):
         f.close()
 
 
-    def fromfile(self, filename):
+    def fromfile(self, filename, format = 'auto'):
 
         ''' 
-        Reads LP from file 'filename' assuming it is a fixed format 
-        ascii MPS file.
+        Reads LP from file 'filename' assuming it is an ascii MPS file.
 
-        Does not include serious error checking. 
+        format is 'auto', 'fixed' or 'free'.  In fixed format the fields 
+        are found by their column positions, and names have at most 8 
+        characters and may contain spaces.  In free format the fields are 
+        separated by blanks, and names can have any length but no spaces.  
+        The default value 'auto' uses the fixed format if every line fits 
+        it, and the free format otherwise.
+
+        Does not include serious error checking.  If the file cannot be 
+        read, the problem is not modified.
 
         MPS features that are not allowed: comments preceded by 
         dollar signs, linear combinations of rows, multiple righthand
-        sides, ranges columns or bounds columns.
+        sides, ranges columns or bounds columns, integer variables, 
+        quadratic terms, maximization.
         '''
 
-        self._inequalities = []
-        self._equalities = []
-        self.objective = _function()
-        self.name = ''
+        if format not in ('auto', 'fixed', 'free'):
+            raise ValueError("format must be 'auto', 'fixed' or 'free'")
 
-        f = open(filename,'r')
+        with open(filename,'r') as f: lines = f.readlines()
 
-        s = f.readline()
-        while s[:4] != 'NAME': 
-            s = f.readline()
-            if not s: 
-                raise SyntaxError("EOF reached before 'NAME' section "\
-                    "was found")
-        self.name = s[14:22].strip()
+        if format == 'fixed':
+            mps = _parsemps(lines, _mpsfixed)
+        elif format == 'free':
+            mps = _parsemps(lines, _mpsfree)
+        else:
+            errors = (SyntaxError, KeyError, ValueError)
+            try: 
+                mps = _parsemps(lines, _mpsstrict)
+            except errors:
+                try: 
+                    mps = _parsemps(lines, _mpsfree)
+                except errors as freeerror:
+                    # Fixed-format files that use the gaps between fields.
+                    try: 
+                        mps = _parsemps(lines, _mpsfixed)
+                    except errors as fixederror: 
+                        msg = str(fixederror.args[0])
+                        if msg != str(freeerror.args[0]):
+                            msg = "not a valid MPS file (as fixed format: "\
+                                "%s; as free format: %s)" \
+                                %(msg, freeerror.args[0])
+                        raise fixederror.__class__(msg)
+        name, objective, functions, rowtypes, ranges, variables, bounds \
+            = mps
 
-        s = f.readline()
-        while s[:4] != 'ROWS': 
-            if not s: 
-                raise SyntaxError("EOF reached before 'ROWS' section "\
-                    "was found")
-            s = f.readline()
-        s = f.readline()
-
-
-        # ROWS section
-        functions = dict()   # {MPS row label: affine function}
-        rowtypes = dict()    # {MPS row label: 'E', 'G' or 'L'}
-        foundobj = False     # first occurrence of 'N' counts
-        while s[:7] != 'COLUMNS': 
-            if not s: raise SyntaxError("file has no 'COLUMNS' section")
-            if len(s.strip()) == 0 or s[0] == '*': 
-                pass
-            elif s[1:3].strip() in ['E','L','G']:
-                rowlabel = s[4:12].strip()
-                functions[rowlabel] = _function()
-                rowtypes[rowlabel] = s[1:3].strip()
-            elif s[1:3].strip() == 'N':
-                rowlabel = s[4:12].strip()
-                if not foundobj:
-                    functions[rowlabel] = self.objective
-                    foundobj = True
-            else: 
-                raise ValueError("unknown row type '%s'" %s[1:3].strip())
-            s = f.readline()
-        s = f.readline()
-
-
-        # COLUMNS section
-        variables = dict()   # {MPS column label: variable}
-        while s[:3] != 'RHS': 
-            if not s: 
-                raise SyntaxError("EOF reached before 'RHS' section "\
-                    "was found")
-            if len(s.strip()) == 0 or s[0] == '*': 
-                pass
-            else:
-                if s[4:12].strip(): collabel = s[4:12].strip()
-                if collabel not in variables:
-                    variables[collabel] = variable(1,collabel)
-                v = variables[collabel]
-                rowlabel = s[14:22].strip()
-                if rowlabel not in functions:
-                    raise KeyError("no row label '%s'" %rowlabel)
-                functions[rowlabel]._linear._coeff[v] = \
-                    matrix(float(s[24:36]), tc='d')
-                rowlabel = s[39:47].strip()
-                if rowlabel:
-                    if rowlabel not in functions:
-                        raise KeyError("no row label '%s'" %rowlabel)
-                    functions[rowlabel]._linear._coeff[v] =  \
-                        matrix(float(s[49:61]), tc='d')
-            s = f.readline()
-        s = f.readline()
-
-
-        # RHS section
-        # The RHS section may contain multiple right hand sides,
-        # identified with different labels in s[4:12].
-        # We read in only one rhs, the one with the first rhs label 
-        # encountered.
-        rhslabel = None
-        while s[:6] != 'RANGES' and s[:6] != 'BOUNDS' and \
-            s[:6] != 'ENDATA':
-            if not s: raise SyntaxError( \
-                 "EOF reached before 'ENDATA' was found")
-            if len(s.strip()) == 0 or s[0] == '*': 
-                pass
-            else:
-                if None != rhslabel != s[4:12].strip():
-                    # skip if rhslabel is different from 1st rhs label
-                    # encountered
-                    pass  
-                else:
-                    if rhslabel is None: rhslabel = s[4:12].strip()
-                    rowlabel = s[14:22].strip()
-                    if rowlabel not in functions:
-                        raise KeyError("no row label '%s'" %rowlabel)
-                    functions[rowlabel]._constant = \
-                        matrix(-float(s[24:36]), tc='d')
-                    rowlabel = s[39:47].strip()
-                    if rowlabel:
-                        if rowlabel not in functions:
-                            raise KeyError("no row label '%s'" \
-                                %rowlabel)
-                        functions[rowlabel]._constant = \
-                            matrix(-float(s[49:61]), tc='d')
-            s = f.readline()
-
-
-        # RANGES section
-        # The RANGES section may contain multiple range vectors,
-        # identified with different labels in s[4:12].
-        # We read in only one vector, the one with the first range label
-        # encountered.
-        ranges = dict()
-        for l in iter(rowtypes.keys()): 
-            ranges[l] = None   # {rowlabel: range value}
-        rangeslabel = None
-        if s[:6] == 'RANGES':
-            s = f.readline()
-            while s[:6] != 'BOUNDS' and s[:6] != 'ENDATA':
-                if not s: raise SyntaxError( \
-                    "EOF reached before 'ENDATA' was found")
-                if len(s.strip()) == 0 or s[0] == '*': 
-                    pass
-                else:
-                    if None != rangeslabel != s[4:12].strip():
-                        pass  
-                    else:
-                        if rangeslabel == None: 
-                            rangeslabel = s[4:12].strip()
-                        rowlabel = s[14:22].strip()
-                        if rowlabel not in rowtypes:
-                            raise KeyError("no row label '%s'"%rowlabel)
-                        ranges[rowlabel] = float(s[24:36])
-                        rowlabel = s[39:47].strip()
-                        if rowlabel != '':
-                            if rowlabel not in functions:
-                                raise KeyError("no row label '%s'" \
-                                    %rowlabel)
-                            ranges[rowlabel] =  float(s[49:61])
-                s = f.readline()
-
-
-        # BOUNDS section
-        # The BOUNDS section may contain bounds vectors, identified 
-        # with different labels in s[4:12].
-        # We read in only one bounds vector, the one with the first 
-        # label encountered.
-        boundslabel = None
-        bounds = dict()
-        for v in iter(variables.keys()):  
-            bounds[v] = [0.0, None] #{column label: [l.bound, u. bound]}
-        if s[:6] == 'BOUNDS':
-            s = f.readline()
-            while s[:6] != 'ENDATA':
-                if not s: raise SyntaxError( \
-                    "EOF reached before 'ENDATA' was found")
-                if len(s.strip()) == 0 or s[0] == '*': 
-                    pass
-                else:
-                    if None != boundslabel != s[4:12].strip():
-                        pass  
-                    else:
-                        if boundslabel is None: 
-                            boundslabel = s[4:12].strip()
-                        collabel = s[14:22].strip()
-                        if collabel not in variables:
-                            raise ValueError('unknown column label ' \
-                                + "'%s'" %collabel)
-                        if s[1:3].strip() == 'LO': 
-                            if bounds[collabel][0] != 0.0:
-                                raise ValueError("repeated lower "\
-                                    "bound for variable '%s'" %collabel)
-                            bounds[collabel][0] = float(s[24:36])
-                        elif s[1:3].strip() == 'UP': 
-                            if bounds[collabel][1] != None:
-                                raise ValueError("repeated upper "\
-                                    "bound for variable '%s'" %collabel)
-                            bounds[collabel][1] = float(s[24:36])
-                        elif s[1:3].strip() == 'FX': 
-                            if bounds[collabel] != [0, None]:
-                                raise ValueError("repeated bounds "\
-                                    "for variable '%s'" %collabel)
-                            bounds[collabel][0] = float(s[24:36])
-                            bounds[collabel][1] = float(s[24:36])
-                        elif s[1:3].strip() == 'FR': 
-                            if bounds[collabel] != [0, None]:
-                                raise ValueError("repeated bounds "\
-                                    "for variable '%s'" %collabel)
-                            bounds[collabel][0] = None
-                            bounds[collabel][1] = None
-                        elif s[1:3].strip() == 'MI': 
-                            if bounds[collabel][0] != 0.0:
-                                raise ValueError("repeated lower " \
-                                    "bound for variable '%s'" %collabel)
-                            bounds[collabel][0] = None
-                        elif s[1:3].strip() == 'PL': 
-                            if bounds[collabel][1] != None:
-                                raise ValueError("repeated upper " \
-                                    "bound for variable '%s'" %collabel)
-                        else:
-                            raise ValueError("unknown bound type '%s'"\
-                                %s[1:3].strip())
-                s = f.readline()
+        inequalities, equalities = [], []
 
         for l, type in iter(rowtypes.items()):
 
             if type == 'L':   
                 c = functions[l] <= 0.0
                 c.name = l
-                self._inequalities += [c]
+                inequalities += [c]
                 if ranges[l] != None:
                     c = functions[l] >= -abs(ranges[l])     
                     c.name = l + '_lb'
-                    self._inequalities += [c]
+                    inequalities += [c]
             if type == 'G':   
                 c = functions[l] >= 0.0
                 c.name = l
-                self._inequalities += [c]
+                inequalities += [c]
                 if ranges[l] != None:
                     c = functions[l] <= abs(ranges[l])     
                     c.name = l + '_ub'
-                    self._inequalities += [c]
+                    inequalities += [c]
             if type == 'E':   
                 if ranges[l] is None or ranges[l] == 0.0:
                     c = functions[l] == 0.0
                     c.name = l
-                    self._equalities += [c]
+                    equalities += [c]
                 elif ranges[l] > 0.0:
                     c = functions[l] >= 0.0
                     c.name = l + '_lb'
-                    self._inequalities += [c]
+                    inequalities += [c]
                     c = functions[l] <= ranges[l]
                     c.name = l + '_ub'
-                    self._inequalities += [c]
+                    inequalities += [c]
                 else:
                     c = functions[l] <= 0.0
                     c.name = l + '_ub'
-                    self._inequalities += [c]
+                    inequalities += [c]
                     c = functions[l] >= ranges[l]
                     c.name = l + '_lb'
-                    self._inequalities += [c]
+                    inequalities += [c]
 
         for l,bnds in iter(bounds.items()):
             v = variables[l]
             if None != bnds[0] != bnds[1]:
                 c = v >= bnds[0]
-                self._inequalities += [c]
+                inequalities += [c]
             if bnds[0] != bnds[1] != None:
                 c = v  <= bnds[1]
-                self._inequalities += [c]
+                inequalities += [c]
             if None != bnds[0] == bnds[1]:
                 c = v == bnds[0]
-                self._equalities += [c]
+                equalities += [c]
 
         # Eliminate constraints with no variables
-        for c in self._inequalities + self._equalities:
+        for c in inequalities + equalities:
             if len(c._f._linear._coeff) == 0:
                 if c.type() == '=' and c._f._constant[0] != 0.0:
                     raise ValueError("equality constraint '%s' "\
@@ -3039,11 +2873,14 @@ class op(object):
                        %c.name)
                 else:
                     print("removing redundant constraint '%s'" %c.name)
-                    if c.type() == '<': self._inequalities.remove(c)
-                    if c.type() == '=': self._equalities.remove(c)
+                    if c.type() == '<': inequalities.remove(c)
+                    if c.type() == '=': equalities.remove(c)
 
 
         self._variables = dict()
+        self._inequalities, self._equalities = inequalities, equalities
+        self.objective = objective
+        self.name = name
         for v in self.objective._linear._coeff.keys():
             self._variables[v] = {'o': True, 'i': [], 'e': []}
         for c in self._inequalities:
@@ -3061,8 +2898,229 @@ class op(object):
            
         self.status = None
 
-        f.close()
 
+
+def _mpsfixed(s, section, variables):
+
+    """
+    Returns the fields 1-6 of a data line of a fixed-format MPS file, as 
+    a list of strings.
+    """
+
+    s = s.rstrip('\r\n')
+    return [s[i:j].strip() for i,j in ((1,3), (4,12), (14,22), (24,36), 
+        (39,47), (49,61))]
+
+
+def _mpsstrict(s, section, variables):
+
+    """
+    Same as _mpsfixed(), but raises a ValueError if there is anything 
+    outside the columns of the fields.
+    """
+
+    s = s.rstrip()
+    gaps = [s[0:1], s[3:4]]
+    if section == 'ROWS':
+        gaps += [s[12:]]
+    else:
+        gaps += [s[12:14], s[22:24], s[36:39], s[47:49], s[61:]]
+        if section != 'BOUNDS': gaps += [s[1:3]]
+    if '\t' in s or ''.join(gaps).strip():
+        raise ValueError("not a fixed-format MPS line: '%s'" %s)
+    fields = _mpsfixed(s, section, variables)
+    if fields[5] and not fields[4]:
+        raise ValueError("not a fixed-format MPS line: '%s'" %s)
+    return fields
+
+
+def _mpsfree(s, section, variables):
+
+    """
+    Returns the fields 1-6 of a data line of a free-format MPS file, as 
+    a list of strings.  The label of the vector in the RHS, RANGES and 
+    BOUNDS sections is optional.
+    """
+
+    t = s.split()
+    n = len(t)
+    if section == 'ROWS':
+        if n == 2: return t + 4*['']
+    elif section == 'COLUMNS':
+        if n in (3,5): return [''] + t + (5-n)*['']
+    elif section in ('RHS', 'RANGES'):
+        if n in (2,4): return ['', ''] + t + (4-n)*['']
+        if n in (3,5): return [''] + t + (5-n)*['']
+    elif section == 'BOUNDS':
+        if t[0] in ('FR', 'MI', 'PL', 'BV'):
+            # The label and the value are both optional.
+            if n == 2 or (n == 3 and t[2] not in variables and 
+                t[1] in variables):
+                return [t[0], ''] + t[1:] + (5-n)*['']
+            if n in (3,4): return t + (6-n)*['']
+        else:
+            if n == 3: return [t[0], ''] + t[1:] + 2*['']
+            if n == 4: return t + 2*['']
+    raise ValueError("invalid line in '%s' section: '%s'" 
+        %(section, s.strip()))
+
+
+def _parsemps(lines, split):
+
+    """
+    Parses the lines of an MPS file.  The function split returns the 
+    fields of a data line.
+
+    Returns the name of the problem, the objective, and the dictionaries
+
+        functions  {row label: affine function}
+        rowtypes   {row label: 'E', 'G' or 'L'}
+        ranges     {row label: range value or None}
+        variables  {column label: variable}
+        bounds     {column label: [lower bound, upper bound]}.
+    """
+
+    inf = float('inf')
+    name = None
+    objective = _function()
+    functions, rowtypes, ranges = dict(), dict(), dict()
+    variables, bounds = dict(), dict()
+    foundobj = False     # first occurrence of 'N' counts
+    collabel = ''
+
+    # The RHS, RANGES and BOUNDS sections may contain multiple vectors,
+    # identified with different labels in field 2.  We read in only one 
+    # vector, the one with the first label encountered.
+    labels = dict()
+
+    section = None
+    for s in lines:
+
+        if len(s.strip()) == 0 or s[0] == '*': continue
+
+        if not s[0].isspace():
+            header = s.split()
+            if name is None:
+                # Anything before the NAME section is ignored.
+                if s[:4] == 'NAME':
+                    if split is _mpsfree or s[4:14].strip(): 
+                        name = s[4:].strip()
+                    else: 
+                        name = s[14:22].strip()
+                continue
+            if header[0] == 'ENDATA':
+                section = 'ENDATA'
+                break
+            if header[0] in ('ROWS', 'COLUMNS', 'RHS', 'RANGES', 'BOUNDS',
+                'OBJSENSE'):
+                section = header[0]
+                if section == 'COLUMNS' and not functions: 
+                    raise SyntaxError("no 'ROWS' section was found before "\
+                        "the 'COLUMNS' section")
+                if section == 'OBJSENSE' and len(header) > 1 and \
+                    header[1].upper()[:3] == 'MAX':
+                    raise ValueError("maximization is not supported")
+            elif functions:
+                raise SyntaxError("section '%s' is not supported" 
+                    %header[0])
+            else:
+                section = None
+            continue
+
+        if section is None: continue
+
+        if section == 'OBJSENSE':
+            if s.strip().upper()[:3] == 'MAX':
+                raise ValueError("maximization is not supported")
+            continue
+
+        f = split(s, section, variables)
+
+        if section == 'ROWS':
+            type, rowlabel = f[0], f[1]
+            if type in ('E', 'L', 'G'):
+                functions[rowlabel] = _function()
+                rowtypes[rowlabel] = type
+                ranges[rowlabel] = None
+            elif type == 'N':
+                if not foundobj:
+                    functions[rowlabel] = objective
+                    foundobj = True
+                else:
+                    # not used, but the other sections can refer to it
+                    functions[rowlabel] = _function()
+            else: 
+                raise ValueError("unknown row type '%s'" %type)
+
+        elif section == 'BOUNDS':
+            type, label, column = f[:3]
+            if labels.setdefault(section, label) != label: continue
+            if column not in variables:
+                raise ValueError("unknown column label '%s'" %column)
+            bnds = bounds[column]
+            if type in ('LO', 'UP', 'FX'): 
+                value = float(f[3])
+                if value != value or (type == 'LO' and value == inf) or \
+                    (type == 'UP' and value == -inf) or \
+                    (type == 'FX' and abs(value) == inf):
+                    raise ValueError("invalid bound for variable '%s'" 
+                        %column)
+                if abs(value) == inf: value = None
+            if type in ('LO', 'MI'):
+                if bnds[0] != 0.0:
+                    raise ValueError("repeated lower bound for variable "\
+                        "'%s'" %column)
+                bnds[0] = value if type == 'LO' else None
+            elif type in ('UP', 'PL'):
+                if bnds[1] != None:
+                    raise ValueError("repeated upper bound for variable "\
+                        "'%s'" %column)
+                if type == 'UP': bnds[1] = value
+            elif type in ('FX', 'FR'):
+                if bnds != [0, None]:
+                    raise ValueError("repeated bounds for variable '%s'" 
+                        %column)
+                bounds[column] = 2*[value if type == 'FX' else None]
+            else:
+                raise ValueError("unknown bound type '%s'" %type)
+
+        else:
+            if section == 'COLUMNS':
+                if f[2] == "'MARKER'":
+                    raise ValueError("integer variables are not supported")
+                if f[1]: collabel = f[1]
+                if not collabel: raise ValueError("missing column label")
+                if collabel not in variables:
+                    variables[collabel] = variable(1,collabel)
+                    bounds[collabel] = [0.0, None]
+                v = variables[collabel]
+            elif labels.setdefault(section, f[1]) != f[1]: 
+                continue
+
+            entries = [(f[2], f[3])]
+            if f[4]: entries += [(f[4], f[5])]
+            for rowlabel, value in entries:
+                if rowlabel not in functions:
+                    raise KeyError("no row label '%s'" %rowlabel)
+                if section == 'COLUMNS':
+                    functions[rowlabel]._linear._coeff[v] = \
+                        matrix(float(value), tc='d')
+                elif section == 'RHS':
+                    functions[rowlabel]._constant = \
+                        matrix(-float(value), tc='d')
+                elif rowlabel in rowtypes:
+                    ranges[rowlabel] = float(value)
+
+    if name is None:
+        raise SyntaxError("EOF reached before 'NAME' section was found")
+    if not functions:
+        raise SyntaxError("EOF reached before 'ROWS' section was found")
+    if section != 'ENDATA':
+        raise SyntaxError("EOF reached before 'ENDATA' was found")
+    if not variables:
+        raise SyntaxError("file has no 'COLUMNS' section")
+
+    return name, objective, functions, rowtypes, ranges, variables, bounds
 
 
 def dot(x,y):

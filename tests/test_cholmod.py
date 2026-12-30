@@ -8,6 +8,15 @@ from kvxopt import matrix, spmatrix, cholmod, solvers
 class TestCHOLMOD(unittest.TestCase):
     """Test suite for CHOLMOD operations"""
 
+    def setUp(self):
+        # The options are global, and conelp() fails for sparse problems
+        # with options['supernodal'] equal to 0.
+        saved = dict(cholmod.options)
+        def restore():
+            cholmod.options.clear()
+            cholmod.options.update(saved)
+        self.addCleanup(restore)
+
     def assertAlmostEqualLists(self, L1, L2, places=7, msg=None):
         self.assertEqual(len(L1), len(L2))
         for u, v in zip(L1, L2):
