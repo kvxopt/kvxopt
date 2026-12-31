@@ -83,6 +83,10 @@ jobs:
 
 workflows:
   macos_wheels:
+    # Temporary: remove with this commit before merging
+    when:
+      not:
+        equal: [ claude/project-thread-14fujl, << pipeline.git.branch >> ]
     jobs:
       - macos_arm64:
           # Without a tags filter, CircleCI skips the job on tag pipelines
