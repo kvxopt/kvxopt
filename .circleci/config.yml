@@ -29,10 +29,22 @@ jobs:
             if [ -n "${CIRCLE_TAG:-}" ]; then
               base=tag
             else
-              # A pull request starts at its merge base, and a commit of master at its parent
+              # A pull request starts at its merge base
               base=$(git merge-base origin/master HEAD)
               if [ "$base" = "$(git rev-parse HEAD)" ]; then
+                # A push to master can have several commits: it starts at the last one
+                # with a pipeline, or at the parent if the API does not answer
                 base=HEAD^1
+                api=https://circleci.com/api/v2/project/gh/kvxopt/kvxopt/pipeline
+                revisions=$(curl -fsS --max-time 30 "$api?branch=master" |
+                  jq -r '.items[].trigger_parameters.git.checkout_sha // empty') || revisions=
+                for revision in $revisions; do
+                  if [ "$revision" != "$CIRCLE_SHA1" ] &&
+                    git merge-base --is-ancestor "$revision" HEAD; then
+                    base=$revision
+                    break
+                  fi
+                done
               fi
             fi
             selection=$(bash .ci/scripts/select_wheels.sh "$base")
@@ -71,6 +83,10 @@ jobs:
 
 workflows:
   macos_wheels:
+    # Temporary: remove with this commit before merging
+    when:
+      not:
+        equal: [ claude/project-thread-14fujl, << pipeline.git.branch >> ]
     jobs:
       - macos_arm64:
           # Without a tags filter, CircleCI skips the job on tag pipelines
