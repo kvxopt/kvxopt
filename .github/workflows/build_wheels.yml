@@ -35,14 +35,21 @@ jobs:
           fetch-depth: 2
 
       # The first parent of HEAD is the base of a pull request, because GitHub checks
-      # out its merge commit, and the previous commit of master.
+      # out its merge commit. A push to master can have several commits, so its base is
+      # the commit that master was at before.
       - name: Select the wheels
         id: wheels
+        env:
+          BEFORE: ${{ github.event.before }}
         run: |
           if [[ "${GITHUB_EVENT_NAME}" == "release" || "${GITHUB_REF_TYPE}" == "tag" ]]; then
             selection=$(bash .ci/scripts/select_wheels.sh tag)
           else
-            selection=$(bash .ci/scripts/select_wheels.sh HEAD^1)
+            base=HEAD^1
+            if [[ "${GITHUB_EVENT_NAME}" == "push" ]] && git fetch --depth=1 origin "${BEFORE}"; then
+              base="${BEFORE}"
+            fi
+            selection=$(bash .ci/scripts/select_wheels.sh "${base}")
           fi
           echo "${selection}" | tee -a "$GITHUB_OUTPUT"
 
@@ -55,7 +62,8 @@ jobs:
           UPLOAD_TO_OFFI_PYPI=0
           if [[ "${GITHUB_EVENT_NAME}" == "release" || "${GITHUB_REF_TYPE}" == "tag" ]]; then
             SCM_VERSION="${GITHUB_REF_NAME}"
-            if [[ ! "${GITHUB_REF_NAME,,}" =~ rc[0-9]*$ ]]; then
+            # c, pre and preview are other spellings of rc, and all accept a separator
+            if [[ ! "${GITHUB_REF_NAME,,}" =~ (rc|c|pre|preview)[-_.]?[0-9]*$ ]]; then
               UPLOAD_TO_OFFI_PYPI=1
             fi
           fi
